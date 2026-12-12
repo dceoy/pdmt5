@@ -166,9 +166,24 @@ and <code>order_send</code>. It owns <code>Mt5Config</code>, <code>Mt5RuntimeErr
 constants/parsers, and native-result conversion to dictionaries and pandas
 DataFrames.</p>
 <p><code>Mt5Client</code> owns raw MT5 access and lifecycle primitives. Its context manager
-initializes on entry and always shuts down on exit; failed initialization raises
-<code>Mt5RuntimeError</code>. <code>Mt5DataClient</code> owns config-aware lifecycle: its context
-manager initializes and logs in using <code>Mt5Config</code>, then shuts down on exit.</p>
+clears any prior explicit login or server selection, initializes on entry, and
+always shuts down on exit; failed initialization raises <code>Mt5RuntimeError</code>.
+<code>Mt5DataClient</code> owns config-aware lifecycle: its context manager initializes
+and logs in using <code>Mt5Config</code>, then shuts down on exit. Context entry therefore
+uses config, never a selection made before the context.</p>
+<p>If another client takes over the shared backend session, the displaced client
+fails closed: lazy calls raise <code>Mt5RuntimeError</code> instead of silently restoring
+a prior login or server. The same applies after a failed
+<code>Mt5DataClient.initialize_and_login_mt5()</code> recovery. Callers must explicitly
+reinitialize, for example with <code>initialize()</code>, <code>login()</code> with a server, or
+<code>initialize_and_login_mt5()</code>, before dispatching again. A deliberate
+<code>shutdown()</code> or context exit clears the selection, so later lazy calls use
+config again. An explicit <code>login()</code> starts the terminal without configured
+credentials (the configured terminal path is preserved for
+<code>Mt5DataClient</code>) and forwards only the supplied credentials, so stale
+configured credentials cannot block it. On a displaced client, only a fully
+successful explicit reconnection unblocks the client; any rejected or
+exceptional login attempt leaves it blocked and uninitialized.</p>
 <h2 id="return-shapes-and-errors">Return shapes and errors<a class="headerlink" href="#return-shapes-and-errors" title="Permanent link">&para;</a></h2>
 <p>Raw <code>Mt5Client</code> methods return the native MT5 result (or the corresponding
 scalar). <code>Mt5DataClient</code> methods ending in <code>_as_dict</code> return a single
@@ -189,9 +204,11 @@ failure (such as an <code>order_send()</code> <code>retcode</code>), is returned
 <p>Failed initialization raises <code>Mt5RuntimeError</code> through <code>_initialize_or_raise()</code>,
 which runs both when entering the <code>Mt5Client</code> context manager and implicitly,
 via <code>_initialize_if_needed()</code>, before other raw MT5 calls that require an
-active connection. <code>Mt5DataClient.initialize_and_login_mt5()</code>, used by its own
-context manager, raises <code>Mt5RuntimeError</code> after retrying initialization and
-login failures.</p>
+active connection. <code>_initialize_if_needed()</code> refuses to lazily reinitialize a
+displaced client or a client whose recovery failed; those paths require an
+explicit reinitialization first. <code>Mt5DataClient.initialize_and_login_mt5()</code>,
+used by its own context manager, raises <code>Mt5RuntimeError</code> after retrying
+initialization and login failures.</p>
 <p>Any unexpected exception raised by the underlying <code>MetaTrader5</code> package is
 wrapped and re-raised as <code>Mt5RuntimeError</code> with MT5 error context.</p>
 <h2 id="explicit-non-goals">Explicit non-goals<a class="headerlink" href="#explicit-non-goals" title="Permanent link">&para;</a></h2>
