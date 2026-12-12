@@ -248,6 +248,17 @@ class TestMt5Client:
 
         assert result is False
 
+    def test_login_raises_when_terminal_startup_fails(
+        self, client: Mt5Client, mock_mt5: Mock
+    ) -> None:
+        """Test login raises and never dispatches when terminal startup fails."""
+        mock_mt5.initialize.return_value = False
+
+        with pytest.raises(Mt5RuntimeError, match=r"MT5 initialize failed"):
+            client.login(12345, "secret", "Demo")
+
+        mock_mt5.login.assert_not_called()
+
     def test_version(
         self,
         initialized_client: Mt5Client,

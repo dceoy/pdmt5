@@ -267,38 +267,57 @@ class Mt5Client(BaseModel):
             Mt5RuntimeError: If a displaced client logs in without a server.
         """
         requires_reinit = not self._is_initialized and self._requires_explicit_reinit
-        if requires_reinit:
-            if server is None:
-                error_message = (
-                    "MT5 login without a server requires explicit"
-                    " reinitialization with a server after displacement."
-                )
-                raise Mt5RuntimeError(error_message)
-            self._selected_login = None
-            self._selected_server = None
-            self._requires_explicit_reinit = False
-        self._initialize_if_needed()
-        logger.info("Logging in to MT5 account: %d", login)
-        response = self.mt5.login(
-            login,
-            **{
-                k: v
-                for k, v in {
-                    "password": self._unwrap_password(password),
-                    "server": server,
-                    "timeout": timeout,
-                }.items()
-                if v is not None
-            },
-        )
+        if requires_reinit and server is None:
+            error_message = (
+                "MT5 login without a server requires explicit"
+                " reinitialization with a server after displacement."
+            )
+            raise Mt5RuntimeError(error_message)
+        try:
+            self._initialize_terminal_for_login()
+            logger.info("Logging in to MT5 account: %d", login)
+            response = self.mt5.login(
+                login,
+                **{
+                    k: v
+                    for k, v in {
+                        "password": self._unwrap_password(password),
+                        "server": server,
+                        "timeout": timeout,
+                    }.items()
+                    if v is not None
+                },
+            )
+        except BaseException:
+            if requires_reinit:
+                self._is_initialized = False
+                self._selected_login = None
+                self._selected_server = None
+                self._requires_explicit_reinit = True
+            raise
         if response:
             self._selected_login = login
             self._selected_server = server
             self._requires_explicit_reinit = False
         elif requires_reinit:
             self._is_initialized = False
+            self._selected_login = None
+            self._selected_server = None
             self._requires_explicit_reinit = True
         return response
+
+    def _initialize_terminal_for_login(self, path: str | None = None) -> None:
+        """Start the terminal without account credentials for explicit login.
+
+        Args:
+            path: Path to the MetaTrader 5 terminal EXE file.
+
+        Raises:
+            Mt5RuntimeError: If terminal initialization fails.
+        """
+        if not self._is_initialized and not self.initialize(path=path):
+            error_message = f"MT5 initialize failed: last_error={self.mt5.last_error()}"
+            raise Mt5RuntimeError(error_message)
 
     @_log_mt5_last_status_code
     def shutdown(self) -> None:

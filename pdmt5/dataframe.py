@@ -105,6 +105,13 @@ class Mt5DataClient(Mt5Client):
             login=self._selected_login, server=self._selected_server
         )
 
+    def _initialize_terminal_for_login(
+        self,
+        path: str | None = None,  # ruff: ignore[unused-method-argument]
+    ) -> None:
+        """Start the configured terminal without configured credentials."""
+        super()._initialize_terminal_for_login(self.config.path)
+
     @staticmethod
     def _as_dicts(items: Any) -> list[dict[str, Any]]:  # ruff: ignore[any-type]
         """Return MT5 namedtuple-like results as dictionaries."""

@@ -51,7 +51,12 @@ a prior login or server. The same applies after a failed
 reinitialize, for example with `initialize()`, `login()` with a server, or
 `initialize_and_login_mt5()`, before dispatching again. A deliberate
 `shutdown()` or context exit clears the selection, so later lazy calls use
-config again.
+config again. An explicit `login()` starts the terminal without configured
+credentials (the configured terminal path is preserved for
+`Mt5DataClient`) and forwards only the supplied credentials, so stale
+configured credentials cannot block it. On a displaced client, only a fully
+successful explicit reconnection unblocks the client; any rejected or
+exceptional login attempt leaves it blocked and uninitialized.
 
 ## Return shapes and errors
 
