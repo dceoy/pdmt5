@@ -1138,10 +1138,17 @@ class Mt5DataClient(Mt5Client):
             symbol: Symbol filter.
 
         Raises:
-            ValueError: If both symbol and group are provided, if symbol or
-                group is combined with ticket or position, or if the date
-                range is missing or invalid when not using ticket or position.
+            ValueError: If both symbol and group are provided, if symbol is an
+                empty string, if symbol or group is combined with ticket or
+                position, or if the date range is missing or invalid when not
+                using ticket or position.
         """
+        if symbol is not None and not symbol:
+            error_message = (
+                "symbol must not be an empty string; omit it to disable"
+                " the symbol filter."
+            )
+            raise ValueError(error_message)
         if symbol is not None and group is not None:
             error_message = "symbol and group filters are mutually exclusive."
             raise ValueError(error_message)

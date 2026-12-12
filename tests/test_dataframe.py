@@ -1646,6 +1646,28 @@ class TestMt5DataClient:
             "history_deals_get_as_df",
         ],
     )
+    def test_history_get_empty_symbol_is_rejected(
+        self, mock_mt5_import: ModuleType | None, client_method: str
+    ) -> None:
+        """Test an empty symbol is rejected instead of silently disabling the filter."""
+        assert mock_mt5_import is not None
+        client = create_initialized_client(mock_mt5_import)
+        with pytest.raises(ValueError, match=r"symbol must not be an empty string"):
+            getattr(client, client_method)(
+                date_from=datetime(2022, 1, 1, tzinfo=UTC),
+                date_to=datetime(2022, 1, 2, tzinfo=UTC),
+                symbol="",
+            )
+
+    @pytest.mark.parametrize(
+        "client_method",
+        [
+            "history_orders_get_as_dicts",
+            "history_deals_get_as_dicts",
+            "history_orders_get_as_df",
+            "history_deals_get_as_df",
+        ],
+    )
     def test_history_get_symbol_and_ticket_conflict(
         self, mock_mt5_import: ModuleType | None, client_method: str
     ) -> None:
