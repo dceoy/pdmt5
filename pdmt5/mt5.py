@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import importlib
 import logging
+import weakref
 from functools import wraps
 from types import ModuleType  # ruff: ignore[typing-only-standard-library-import]
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Self, TypeVar
+from weakref import WeakKeyDictionary
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
@@ -32,6 +34,25 @@ class Mt5RuntimeError(RuntimeError):
     is used incorrectly (e.g., calling methods before initialization).
     """
 
+    def __init__(self, message: str, *, raw_result: Any = None) -> None:
+        """Initialize the runtime error with an optional raw MT5 result.
+
+        Args:
+            message: Error description.
+            raw_result: Optional raw backend result preserved when formatting
+                fails after a side-effecting call succeeded.
+        """
+        super().__init__(message)
+        self.raw_result = raw_result
+
+
+_ACTIVE_CONTEXT_OWNERS: WeakKeyDictionary[
+    ModuleType, weakref.ReferenceType[Mt5Client]
+] = WeakKeyDictionary()
+_ACTIVE_SESSION_OWNERS: WeakKeyDictionary[
+    ModuleType, weakref.ReferenceType[Mt5Client]
+] = WeakKeyDictionary()
+
 
 class Mt5Client(BaseModel):
     """MetaTrader5 client class.
@@ -47,6 +68,30 @@ class Mt5Client(BaseModel):
         description="MetaTrader5 module instance",
     )
     _is_initialized: bool = False
+
+    @staticmethod
+    def _get_backend_owner(
+        owners: WeakKeyDictionary[ModuleType, weakref.ReferenceType[Mt5Client]],
+        mt5_module: ModuleType,
+    ) -> Mt5Client | None:
+        """Return the live client currently registered for the given MT5 backend."""
+        owner_ref = owners.get(mt5_module)
+        return owner_ref() if owner_ref is not None else None
+
+    def _ensure_no_conflicting_context(self) -> None:
+        """Reject backend session mutations while another client holds a context.
+
+        Raises:
+            Mt5RuntimeError: If another client currently holds an active
+                context for this MT5 backend.
+        """
+        active_owner = self._get_backend_owner(_ACTIVE_CONTEXT_OWNERS, self.mt5)
+        if active_owner is not None and active_owner is not self:
+            error_message = (
+                "MT5 backend already has an active client context owned by"
+                " another client."
+            )
+            raise Mt5RuntimeError(error_message)
 
     @staticmethod
     def _log_mt5_last_status_code(
@@ -100,8 +145,20 @@ class Mt5Client(BaseModel):
 
         Returns:
             Mt5Client: The client instance.
+
+        Raises:
+            Mt5RuntimeError: If a context is already active for this backend or
+                initialization fails.
         """
-        self._initialize_or_raise()
+        if self._get_backend_owner(_ACTIVE_CONTEXT_OWNERS, self.mt5) is not None:
+            error_message = "MT5 backend already has an active client context."
+            raise Mt5RuntimeError(error_message)
+        _ACTIVE_CONTEXT_OWNERS[self.mt5] = weakref.ref(self)
+        try:
+            self._initialize_or_raise()
+        except BaseException:
+            _ACTIVE_CONTEXT_OWNERS.pop(self.mt5, None)
+            raise
         return self
 
     def __exit__(
@@ -111,7 +168,10 @@ class Mt5Client(BaseModel):
         exc_tb: TracebackType | None,
     ) -> None:
         """Context manager exit."""
-        self.shutdown()
+        try:
+            self.shutdown()
+        finally:
+            _ACTIVE_CONTEXT_OWNERS.pop(self.mt5, None)
 
     @staticmethod
     def _unwrap_password(password: str | SecretStr | None) -> str | None:
@@ -141,6 +201,7 @@ class Mt5Client(BaseModel):
         Returns:
             True if successful, False otherwise.
         """
+        self._ensure_no_conflicting_context()
         initialize_kwargs = {
             k: v
             for k, v in {
@@ -166,6 +227,11 @@ class Mt5Client(BaseModel):
         else:
             logger.info("Initializing MT5 connection.")
             self._is_initialized = self.mt5.initialize()
+        if self._is_initialized:
+            previous_owner = self._get_backend_owner(_ACTIVE_SESSION_OWNERS, self.mt5)
+            if previous_owner is not None and previous_owner is not self:
+                previous_owner._is_initialized = False  # ruff: ignore[private-member-access]
+            _ACTIVE_SESSION_OWNERS[self.mt5] = weakref.ref(self)
         return self._is_initialized
 
     @_log_mt5_last_status_code
@@ -205,9 +271,14 @@ class Mt5Client(BaseModel):
     @_log_mt5_last_status_code
     def shutdown(self) -> None:
         """Close the previously established connection to the MetaTrader 5 terminal."""
+        self._ensure_no_conflicting_context()
         logger.info("Shutting down MT5 connection.")
         response = self.mt5.shutdown()
         self._is_initialized = False
+        previous_owner = self._get_backend_owner(_ACTIVE_SESSION_OWNERS, self.mt5)
+        if previous_owner is not None:
+            previous_owner._is_initialized = False  # ruff: ignore[private-member-access]
+            _ACTIVE_SESSION_OWNERS.pop(self.mt5, None)
         return response
 
     @_log_mt5_last_status_code

@@ -3479,3 +3479,313 @@ class TestMt5DataClientCoverageMissing:
         # Call with skip_to_datetime=True (should trigger early return)
         result = mock_function_returning_string(skip_to_datetime=True)
         assert result == "test_string"  # Should return unchanged
+
+
+class TestBugRegressions:
+    """Regression tests for bug issues #185, #186, #187, and #188."""
+
+    def test_lazy_init_uses_config_on_first_use_and_after_shutdown(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Issue #185: lazy init uses Mt5DataClient config on first use and reuse."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state = {"active": 99}
+
+        def init(*, login: int = 99) -> bool:
+            state["active"] = login
+            return True
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"]
+        )
+        client = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11),
+            retry_count=0,
+        )
+
+        assert client.account_info().login == 11
+        mt5_any.initialize.assert_called_once_with(login=11)
+
+        client.shutdown()
+        state["active"] = 99
+        assert client.account_info().login == 11
+        assert mt5_any.initialize.call_count == 2
+
+        client.shutdown()
+        assert client.initialize() is True
+        assert state["active"] == 99
+
+    def test_lazy_init_failed_login_prevents_dispatch(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Issue #185: failed lazy login prevents order_send dispatch."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        mt5_any.initialize.return_value = True
+        mt5_any.account_info.return_value = SimpleNamespace(login=99)
+        mt5_any.login.return_value = False
+        mt5_any.last_error.return_value = (-1, "Login failed")
+        client = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11),
+            retry_count=0,
+        )
+
+        with pytest.raises(Mt5RuntimeError, match="MT5 initialize and login failed"):
+            client.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
+
+        mt5_any.order_send.assert_not_called()
+
+    def test_overlapping_contexts_reject_conflicting_entry(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Issue #186: nested contexts on the same backend fail closed."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state = {"active": 99}
+
+        def init(*, login: int = 99) -> bool:
+            state["active"] = login
+            return True
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"]
+        )
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22),
+            retry_count=0,
+        )
+
+        with client_a as active_a:
+            assert active_a.account_info().login == 11
+            with (
+                pytest.raises(Mt5RuntimeError, match="already has an active"),
+                client_b,
+            ):
+                pass
+            with (
+                pytest.raises(Mt5RuntimeError, match="already has an active"),
+                active_a,
+            ):
+                pass
+            assert active_a.account_info().login == 11
+            mt5_any.initialize.assert_called_once_with(login=11)
+
+        with client_b as active_b:
+            assert active_b.account_info().login == 22
+
+    def test_other_client_cannot_mutate_active_context_session(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Issue #186: another client cannot mutate an active context session."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state = {"active": 99}
+
+        def init(*, login: int = 99) -> bool:
+            state["active"] = login
+            return True
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"]
+        )
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22),
+            retry_count=0,
+        )
+
+        with client_a as active_a:
+            with pytest.raises(Mt5RuntimeError, match="already has an active"):
+                client_b.initialize(login=22)
+            with pytest.raises(Mt5RuntimeError, match="already has an active"):
+                client_b.account_info()
+            with pytest.raises(Mt5RuntimeError, match="already has an active"):
+                client_b.shutdown()
+            assert active_a.account_info().login == 11
+            mt5_any.shutdown.assert_not_called()
+
+    def test_non_context_session_takeover_invalidates_previous_client(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Issue #186: switching sessions outside contexts invalidates stale clients."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state = {"active": 99}
+
+        def init(*, login: int = 99) -> bool:
+            state["active"] = login
+            return True
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"]
+        )
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22),
+            retry_count=0,
+        )
+
+        assert client_a.account_info().login == 11
+        assert client_b.account_info().login == 22
+        assert client_a.account_info().login == 11
+        assert mt5_any.initialize.call_count == 3
+
+    @pytest.mark.parametrize("bad_index_key", ["ticket", ""])
+    def test_order_send_as_df_rejects_invalid_index_keys_before_dispatch(
+        self,
+        mock_mt5_import: ModuleType | None,
+        bad_index_key: str,
+    ) -> None:
+        """Issue #187: invalid index_keys fails before dispatching order_send."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        client = create_initialized_client(mock_mt5_import)
+        request = {"action": 1, "symbol": "EURUSD", "volume": 0.1}
+
+        with pytest.raises(ValueError, match="Invalid index_keys"):
+            client.order_send_as_df(request, index_keys=bad_index_key)
+
+        mt5_any.order_send.assert_not_called()
+
+    @pytest.mark.parametrize("index_key", ["order", "request_symbol"])
+    def test_order_send_as_df_accepts_valid_index_keys(
+        self,
+        mock_mt5_import: ModuleType | None,
+        mocker: MockerFixture,
+        index_key: str,
+    ) -> None:
+        """Issue #187: supported flattened columns work as index_keys."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        client = create_initialized_client(mock_mt5_import)
+        mock_request = mocker.MagicMock()
+        mock_request._asdict.return_value = {
+            "action": 1,
+            "symbol": "EURUSD",
+            "volume": 0.1,
+        }
+        mock_result = mocker.MagicMock()
+        mock_result._asdict.return_value = {
+            "retcode": 10009,
+            "deal": 43,
+            "order": 42,
+            "request": mock_request,
+        }
+        mt5_any.order_send.return_value = mock_result
+        request = {"action": 1, "symbol": "EURUSD", "volume": 0.1}
+
+        df = client.order_send_as_df(request, index_keys=index_key)
+
+        assert df.index.name == index_key
+        mt5_any.order_send.assert_called_once_with(request)
+
+    def test_order_send_as_df_post_submission_error_preserves_raw_result(
+        self,
+        mock_mt5_import: ModuleType | None,
+        mocker: MockerFixture,
+    ) -> None:
+        """Issue #187: post-submission formatting failure preserves raw result."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        client = create_initialized_client(mock_mt5_import)
+        mock_request = mocker.MagicMock()
+        mock_request._asdict.return_value = {"action": 1, "symbol": "EURUSD"}
+        mock_result = mocker.MagicMock()
+        mock_result._asdict.return_value = {
+            "retcode": 10009,
+            "deal": 43,
+            "order": 42,
+            "request": mock_request,
+        }
+        mt5_any.order_send.return_value = mock_result
+        request = {"action": 1, "symbol": "EURUSD", "volume": 0.1}
+
+        with pytest.raises(
+            Mt5RuntimeError, match="post-submission DataFrame formatting failed"
+        ) as exc_info:
+            client.order_send_as_df(request, index_keys="comment")
+
+        assert exc_info.value.raw_result is mock_result
+        mt5_any.order_send.assert_called_once_with(request)
+
+    @pytest.mark.parametrize(
+        ("client_method", "mt5_method", "row_factory"),
+        [
+            pytest.param(
+                "history_orders_get_as_dicts",
+                "history_orders_get",
+                _build_history_order_row,
+                id="orders-dicts",
+            ),
+            pytest.param(
+                "history_deals_get_as_dicts",
+                "history_deals_get",
+                _build_history_deal_row,
+                id="deals-dicts",
+            ),
+            pytest.param(
+                "history_orders_get_as_df",
+                "history_orders_get",
+                _build_history_order_row,
+                id="orders-df",
+            ),
+            pytest.param(
+                "history_deals_get_as_df",
+                "history_deals_get",
+                _build_history_deal_row,
+                id="deals-df",
+            ),
+        ],
+    )
+    def test_history_get_empty_symbol_applies_exact_match(
+        self,
+        mock_mt5_import: ModuleType | None,
+        client_method: str,
+        mt5_method: str,
+        row_factory: Callable[[int], Any],
+    ) -> None:
+        """Issue #188: symbol='' filters for exact empty symbol instead of all rows."""
+        assert mock_mt5_import is not None
+        client = create_initialized_client(mock_mt5_import)
+        getattr(mock_mt5_import, mt5_method).return_value = (
+            row_factory(0)._replace(symbol=""),
+            row_factory(1)._replace(symbol="EURUSD"),
+            row_factory(2)._replace(symbol="GBPUSD"),
+        )
+        date_from = datetime(2026, 1, 1, tzinfo=UTC)
+        date_to = datetime(2026, 1, 2, tzinfo=UTC)
+
+        result = getattr(client, client_method)(
+            date_from=date_from,
+            date_to=date_to,
+            symbol="",
+        )
+
+        getattr(mock_mt5_import, mt5_method).assert_called_once_with(date_from, date_to)
+        if isinstance(result, pd.DataFrame):
+            assert list(result["symbol"]) == [""]
+        else:
+            assert [row["symbol"] for row in result] == [""]
