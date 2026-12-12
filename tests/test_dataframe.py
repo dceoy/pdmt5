@@ -3653,6 +3653,47 @@ class TestBugRegressions:
         assert client_a.account_info().login == 11
         assert mt5_any.initialize.call_count == 3
 
+    def test_session_takeover_restores_explicit_login_before_order_send(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Explicit login override survives takeover by another client."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state = {"active": 99}
+        sent_logins: list[int] = []
+
+        def init(*, login: int = 99) -> bool:
+            state["active"] = login
+            return True
+
+        def send(_request: dict[str, Any]) -> SimpleNamespace:
+            sent_logins.append(state["active"])
+            return SimpleNamespace(retcode=10009)
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"]
+        )
+        mt5_any.order_send.side_effect = send
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22),
+            retry_count=0,
+        )
+
+        client_a.initialize_and_login_mt5(login=22)
+        assert state["active"] == 22
+        assert client_b.account_info().login == 22
+
+        client_a.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
+
+        assert sent_logins == [22]
+
     @pytest.mark.parametrize("bad_index_key", ["ticket", ""])
     def test_order_send_as_df_rejects_invalid_index_keys_before_dispatch(
         self,
