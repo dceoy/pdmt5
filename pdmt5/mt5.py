@@ -70,6 +70,7 @@ class Mt5Client(BaseModel):
     _is_initialized: bool = False
     _selected_login: int | None = None
     _selected_server: str | None = None
+    _requires_explicit_reinit: bool = False
 
     @staticmethod
     def _get_backend_owner(
@@ -156,6 +157,9 @@ class Mt5Client(BaseModel):
             error_message = "MT5 backend already has an active client context."
             raise Mt5RuntimeError(error_message)
         _ACTIVE_CONTEXT_OWNERS[self.mt5] = weakref.ref(self)
+        self._selected_login = None
+        self._selected_server = None
+        self._requires_explicit_reinit = False
         try:
             self._initialize_or_raise()
         except BaseException:
@@ -232,9 +236,11 @@ class Mt5Client(BaseModel):
         if self._is_initialized:
             self._selected_login = login
             self._selected_server = server
+            self._requires_explicit_reinit = False
             previous_owner = self._get_backend_owner(_ACTIVE_SESSION_OWNERS, self.mt5)
             if previous_owner is not None and previous_owner is not self:
                 previous_owner._is_initialized = False  # ruff: ignore[private-member-access]
+                previous_owner._requires_explicit_reinit = True  # ruff: ignore[private-member-access]
             _ACTIVE_SESSION_OWNERS[self.mt5] = weakref.ref(self)
         return self._is_initialized
 
@@ -256,7 +262,20 @@ class Mt5Client(BaseModel):
 
         Returns:
             True if successful, False otherwise.
+
+        Raises:
+            Mt5RuntimeError: If a displaced client logs in without a server.
         """
+        if not self._is_initialized and self._requires_explicit_reinit:
+            if server is None:
+                error_message = (
+                    "MT5 login without a server requires explicit"
+                    " reinitialization with a server after displacement."
+                )
+                raise Mt5RuntimeError(error_message)
+            self._selected_login = None
+            self._selected_server = None
+            self._requires_explicit_reinit = False
         self._initialize_if_needed()
         logger.info("Logging in to MT5 account: %d", login)
         response = self.mt5.login(
@@ -274,6 +293,7 @@ class Mt5Client(BaseModel):
         if response:
             self._selected_login = login
             self._selected_server = server
+            self._requires_explicit_reinit = False
         return response
 
     @_log_mt5_last_status_code
@@ -285,9 +305,12 @@ class Mt5Client(BaseModel):
         self._is_initialized = False
         self._selected_login = None
         self._selected_server = None
+        self._requires_explicit_reinit = False
         previous_owner = self._get_backend_owner(_ACTIVE_SESSION_OWNERS, self.mt5)
         if previous_owner is not None:
             previous_owner._is_initialized = False  # ruff: ignore[private-member-access]
+            if previous_owner is not self:
+                previous_owner._requires_explicit_reinit = True  # ruff: ignore[private-member-access]
             _ACTIVE_SESSION_OWNERS.pop(self.mt5, None)
         return response
 
@@ -1123,8 +1146,18 @@ class Mt5Client(BaseModel):
         return response
 
     def _initialize_if_needed(self) -> None:
-        """Ensure the MetaTrader5 client is initialized before performing operations."""
+        """Ensure the MetaTrader5 client is initialized before performing operations.
+
+        Raises:
+            Mt5RuntimeError: If explicit reinitialization is required.
+        """
         if not self._is_initialized:
+            if self._requires_explicit_reinit:
+                error_message = (
+                    "MT5 client requires explicit reinitialization after"
+                    " displacement or failed recovery."
+                )
+                raise Mt5RuntimeError(error_message)
             self._initialize_or_raise()
 
     def _initialize_or_raise(self) -> None:

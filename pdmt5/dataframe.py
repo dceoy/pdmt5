@@ -203,9 +203,11 @@ class Mt5DataClient(Mt5Client):
                     return
             except Exception:
                 self.shutdown()
+                self._requires_explicit_reinit = True
                 raise
             last_error_value = self.last_error()
             self.shutdown()
+        self._requires_explicit_reinit = True
         error_message = (
             f"MT5 initialize and login failed after {self.retry_count} retries:"
             f" {last_error_value}"

@@ -3650,13 +3650,16 @@ class TestBugRegressions:
 
         assert client_a.account_info().login == 11
         assert client_b.account_info().login == 22
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.account_info()
+        client_a.initialize_and_login_mt5()
         assert client_a.account_info().login == 11
         assert mt5_any.initialize.call_count == 3
 
-    def test_session_takeover_restores_explicit_login_before_order_send(
+    def test_session_takeover_requires_explicit_reinit_before_order_send(
         self, mock_mt5_import: ModuleType | None
     ) -> None:
-        """Explicit login and server override survive takeover by another client."""
+        """A displaced explicit selection is not silently restored on dispatch."""
         assert mock_mt5_import is not None
         mt5_any = cast("Any", mock_mt5_import)
         state: dict[str, Any] = {"active": (99, "Live")}
@@ -3691,6 +3694,11 @@ class TestBugRegressions:
         assert state["active"] == (22, "Demo")
         assert client_b.account_info().login == 22
 
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
+
+        assert sent_accounts == []
+        client_a.initialize_and_login_mt5(server="Demo")
         client_a.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
 
         assert sent_accounts == [(22, "Demo")]
@@ -3740,6 +3748,207 @@ class TestBugRegressions:
             client.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
 
         assert sent_accounts == [(11, "Live")]
+
+    def test_context_entry_uses_config_not_prior_login_override(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Context entry applies config, not a pre-context explicit login."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state: dict[str, Any] = {"active": (99, "Live")}
+        sent_accounts: list[tuple[int, str]] = []
+
+        def init(*, login: int = 99, server: str = "Live") -> bool:
+            state["active"] = (login, server)
+            return True
+
+        def send(_request: dict[str, Any]) -> SimpleNamespace:
+            sent_accounts.append(state["active"])
+            return SimpleNamespace(retcode=10009)
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"][0],
+            server=state["active"][1],
+        )
+        mt5_any.order_send.side_effect = send
+        client = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11, server="Live"),
+            retry_count=0,
+        )
+
+        client.initialize_and_login_mt5(login=22)
+        assert state["active"] == (22, "Live")
+
+        with client:
+            client.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
+
+        assert sent_accounts == [(11, "Live")]
+
+    def test_serverless_login_then_takeover_blocks_dispatch(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """A serverless login's effective server is not guessed after takeover."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state: dict[str, Any] = {"active": (99, "Live")}
+        sent_accounts: list[tuple[int, str]] = []
+
+        def init(*, login: int = 99, server: str = "Live") -> bool:
+            state["active"] = (login, server)
+            return True
+
+        def do_login(login: int, *, server: str | None = None) -> bool:
+            state["active"] = (
+                login,
+                server if server is not None else state["active"][1],
+            )
+            return True
+
+        def send(_request: dict[str, Any]) -> SimpleNamespace:
+            sent_accounts.append(state["active"])
+            return SimpleNamespace(retcode=10009)
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.login.side_effect = do_login
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"][0],
+            server=state["active"][1],
+        )
+        mt5_any.order_send.side_effect = send
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22, server="Live"),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22, server="Demo"),
+            retry_count=0,
+        )
+
+        client_a.initialize_and_login_mt5(server="Demo")
+        assert client_a.login(22) is True
+        assert state["active"] == (22, "Demo")
+        assert client_b.account_info().login == 22
+
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
+
+        assert sent_accounts == []
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.login(22)
+
+        assert client_a.login(22, server="Demo") is True
+        client_a.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
+
+        assert sent_accounts == [(22, "Demo")]
+
+    def test_failed_recovery_blocks_retry_from_config(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Failed recovery requires explicit reinit; retries never use config."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state: dict[str, Any] = {"active": (99, "Live"), "fail": False}
+        sent_accounts: list[tuple[int, str]] = []
+
+        def init(*, login: int = 99, server: str = "Live") -> bool:
+            state["active"] = (99, server) if state["fail"] else (login, server)
+            return True
+
+        def do_login(login: int, *, server: str | None = None) -> bool:
+            if state["fail"]:
+                return False
+            state["active"] = (
+                login,
+                server if server is not None else state["active"][1],
+            )
+            return True
+
+        def send(_request: dict[str, Any]) -> SimpleNamespace:
+            sent_accounts.append(state["active"])
+            return SimpleNamespace(retcode=10009)
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.login.side_effect = do_login
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"][0],
+            server=state["active"][1],
+        )
+        mt5_any.last_error.return_value = (-1, "Login failed")
+        mt5_any.order_send.side_effect = send
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11, server="Live"),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22, server="Live"),
+            retry_count=0,
+        )
+        request = {"action": 1, "symbol": "EURUSD", "volume": 0.1}
+
+        client_a.initialize_and_login_mt5(login=22)
+        assert client_b.account_info().login == 22
+        state["fail"] = True
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.order_send(request)
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.order_send(request)
+
+        assert sent_accounts == []
+        state["fail"] = False
+        client_a.initialize_and_login_mt5(login=22)
+        client_a.order_send(request)
+        assert sent_accounts == [(22, "Live")]
+
+        state["fail"] = True
+        with pytest.raises(Mt5RuntimeError, match="MT5 initialize and login failed"):
+            client_a.initialize_and_login_mt5(login=33)
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.order_send(request)
+
+        assert sent_accounts == [(22, "Live")]
+
+    def test_other_client_shutdown_blocks_displaced_client(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """Shutdown by another client requires explicit reinit afterwards."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state: dict[str, Any] = {"active": (99, "Live")}
+
+        def init(*, login: int = 99, server: str = "Live") -> bool:
+            state["active"] = (login, server)
+            return True
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"][0],
+            server=state["active"][1],
+        )
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=11, server="Live"),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22, server="Live"),
+            retry_count=0,
+        )
+
+        assert client_a.account_info().login == 11
+        client_b.shutdown()
+
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.account_info()
+
+        client_a.initialize_and_login_mt5()
+        assert client_a.account_info().login == 11
 
     @pytest.mark.parametrize("bad_index_key", ["ticket", ""])
     def test_order_send_as_df_rejects_invalid_index_keys_before_dispatch(

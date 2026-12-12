@@ -38,9 +38,20 @@ constants/parsers, and native-result conversion to dictionaries and pandas
 DataFrames.
 
 `Mt5Client` owns raw MT5 access and lifecycle primitives. Its context manager
-initializes on entry and always shuts down on exit; failed initialization raises
-`Mt5RuntimeError`. `Mt5DataClient` owns config-aware lifecycle: its context
-manager initializes and logs in using `Mt5Config`, then shuts down on exit.
+clears any prior explicit login or server selection, initializes on entry, and
+always shuts down on exit; failed initialization raises `Mt5RuntimeError`.
+`Mt5DataClient` owns config-aware lifecycle: its context manager initializes
+and logs in using `Mt5Config`, then shuts down on exit. Context entry therefore
+uses config, never a selection made before the context.
+
+If another client takes over the shared backend session, the displaced client
+fails closed: lazy calls raise `Mt5RuntimeError` instead of silently restoring
+a prior login or server. The same applies after a failed
+`Mt5DataClient.initialize_and_login_mt5()` recovery. Callers must explicitly
+reinitialize, for example with `initialize()`, `login()` with a server, or
+`initialize_and_login_mt5()`, before dispatching again. A deliberate
+`shutdown()` or context exit clears the selection, so later lazy calls use
+config again.
 
 ## Return shapes and errors
 
@@ -67,9 +78,11 @@ failure (such as an `order_send()` `retcode`), is returned as-is.
 Failed initialization raises `Mt5RuntimeError` through `_initialize_or_raise()`,
 which runs both when entering the `Mt5Client` context manager and implicitly,
 via `_initialize_if_needed()`, before other raw MT5 calls that require an
-active connection. `Mt5DataClient.initialize_and_login_mt5()`, used by its own
-context manager, raises `Mt5RuntimeError` after retrying initialization and
-login failures.
+active connection. `_initialize_if_needed()` refuses to lazily reinitialize a
+displaced client or a client whose recovery failed; those paths require an
+explicit reinitialization first. `Mt5DataClient.initialize_and_login_mt5()`,
+used by its own context manager, raises `Mt5RuntimeError` after retrying
+initialization and login failures.
 
 Any unexpected exception raised by the underlying `MetaTrader5` package is
 wrapped and re-raised as `Mt5RuntimeError` with MT5 error context.
