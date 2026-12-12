@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import datetime  # ruff: ignore[typing-only-standard-library-import]
-from typing import Any, Self, cast
+from typing import Any, cast
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -19,6 +19,36 @@ from .utils import (
 logger = logging.getLogger(__name__)
 
 __all__ = ["Mt5Config", "Mt5DataClient"]
+
+_ORDER_SEND_DF_COLUMNS: frozenset[str] = frozenset({
+    "retcode",
+    "deal",
+    "order",
+    "volume",
+    "price",
+    "bid",
+    "ask",
+    "comment",
+    "request_id",
+    "retcode_external",
+    "request_action",
+    "request_magic",
+    "request_order",
+    "request_symbol",
+    "request_volume",
+    "request_price",
+    "request_stoplimit",
+    "request_sl",
+    "request_tp",
+    "request_deviation",
+    "request_type",
+    "request_type_filling",
+    "request_type_time",
+    "request_expiration",
+    "request_comment",
+    "request_position",
+    "request_position_by",
+})
 
 
 class Mt5Config(BaseModel):
@@ -69,14 +99,18 @@ class Mt5DataClient(Mt5Client):
         description="Number of retry attempts for connection initialization",
     )
 
-    def __enter__(self) -> Self:
-        """Context manager entry using config-aware initialization.
+    def _initialize_or_raise(self) -> None:
+        """Initialize the client using configured credentials and raise on failure."""
+        self.initialize_and_login_mt5(
+            login=self._selected_login, server=self._selected_server
+        )
 
-        Returns:
-            The initialized client instance.
-        """
-        self.initialize_and_login_mt5()
-        return self
+    def _initialize_terminal_for_login(
+        self,
+        path: str | None = None,  # ruff: ignore[unused-method-argument]
+    ) -> None:
+        """Start the configured terminal without configured credentials."""
+        super()._initialize_terminal_for_login(self.config.path)
 
     @staticmethod
     def _as_dicts(items: Any) -> list[dict[str, Any]]:  # ruff: ignore[any-type]
@@ -135,50 +169,54 @@ class Mt5DataClient(Mt5Client):
         server_value = server if server is not None else self.config.server
         timeout_value = timeout if timeout is not None else self.config.timeout
         last_error_value: tuple[int, str] | None = None
-        for i in range(1 + max(0, self.retry_count)):
-            if i:
-                logger.warning(
-                    "Retrying MT5 initialization (%d/%d)...",
-                    i,
-                    self.retry_count,
-                )
-                time.sleep(i)
-            if not self.initialize(
-                path=path,
-                login=login_value,
-                password=password_value,
-                server=server_value,
-                timeout=timeout_value,
-            ):
-                last_error_value = self.last_error()
-                continue
-            if login_value is None:
-                return
-            try:
-                active_account = self.account_info()
-            except Mt5RuntimeError:
-                active_account = None
-            if active_account is not None and (
-                getattr(active_account, "login", None) == login_value
-                and (
-                    server_value is None
-                    or getattr(active_account, "server", None) == server_value
-                )
-            ):
-                return
-            try:
-                if self.login(
+        was_blocked = not self._is_initialized and self._requires_explicit_reinit
+        with self._restore_blocked_on_failure(was_blocked):
+            for i in range(1 + max(0, self.retry_count)):
+                if i:
+                    logger.warning(
+                        "Retrying MT5 initialization (%d/%d)...",
+                        i,
+                        self.retry_count,
+                    )
+                    time.sleep(i)
+                if not self.initialize(
+                    path=path,
                     login=login_value,
                     password=password_value,
                     server=server_value,
                     timeout=timeout_value,
                 ):
+                    last_error_value = self.last_error()
+                    continue
+                if login_value is None:
                     return
-            except Exception:
+                try:
+                    active_account = self.account_info()
+                except Mt5RuntimeError:
+                    active_account = None
+                if active_account is not None and (
+                    getattr(active_account, "login", None) == login_value
+                    and (
+                        server_value is None
+                        or getattr(active_account, "server", None) == server_value
+                    )
+                ):
+                    return
+                try:
+                    if self.login(
+                        login=login_value,
+                        password=password_value,
+                        server=server_value,
+                        timeout=timeout_value,
+                    ):
+                        return
+                except Exception:
+                    self.shutdown()
+                    self._block_until_explicit_reconnect()
+                    raise
+                last_error_value = self.last_error()
                 self.shutdown()
-                raise
-            last_error_value = self.last_error()
-            self.shutdown()
+        self._block_until_explicit_reconnect()
         error_message = (
             f"MT5 initialize and login failed after {self.retry_count} retries:"
             f" {last_error_value}"
@@ -856,26 +894,52 @@ class Mt5DataClient(Mt5Client):
         """  # ruff: ignore[line-too-long]
         return self._as_order_result_dict(self.order_send(request=request))
 
-    @set_index_if_possible(index_parameters="index_keys")
     def order_send_as_df(
         self,
         request: dict[str, Any],
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        index_keys: str | None = None,
     ) -> pd.DataFrame:
         """Send a request to perform a trading operation from the terminal to the trade server as a data frame.
 
         Args:
             request: Order request parameters.
-            index_keys: Column name to set as index if provided.
+            index_keys: Column name to set as index if provided. Must be a
+                supported flattened ``OrderSendResult`` column.
 
         Returns:
             DataFrame with order send results.
+
+        Raises:
+            ValueError: If ``index_keys`` is not a supported flattened order
+                result column. Raised before sending the order.
+            Mt5RuntimeError: If sending the order fails, or if formatting the
+                result fails after the order has already been submitted (with
+                ``raw_result`` attached).
         """  # ruff: ignore[line-too-long]
-        return self._as_single_row_df(
-            self._flatten_dict_to_one_level(
-                dictionary=self.order_send_as_dict(request=request),
+        if index_keys is not None and index_keys not in _ORDER_SEND_DF_COLUMNS:
+            supported = ", ".join(sorted(_ORDER_SEND_DF_COLUMNS))
+            error_message = (
+                f"Invalid index_keys for order_send_as_df: {index_keys!r}."
+                f" Supported columns: {supported}"
             )
-        )
+            raise ValueError(error_message)
+        raw_result = self.order_send(request=request)
+        try:
+            df = self._as_single_row_df(
+                self._flatten_dict_to_one_level(
+                    dictionary=self._as_order_result_dict(raw_result),
+                )
+            )
+            if index_keys is not None:
+                df = df.set_index(index_keys)
+        except Exception as exc:
+            error_message = (
+                "MT5 order_send succeeded, but post-submission DataFrame"
+                f" formatting failed: {exc}; raw_result={raw_result!r}"
+            )
+            raise Mt5RuntimeError(error_message, raw_result=raw_result) from exc
+        else:
+            return df
 
     @detect_and_convert_time_to_datetime(skip_toggle="skip_to_datetime")
     def positions_get_as_dicts(
@@ -983,7 +1047,9 @@ class Mt5DataClient(Mt5Client):
                 position=position,
             )
         )
-        return [d for d in dicts if d["symbol"] == symbol] if symbol else dicts
+        return (
+            [d for d in dicts if d["symbol"] == symbol] if symbol is not None else dicts
+        )
 
     @set_index_if_possible(index_parameters="index_keys")
     @detect_and_convert_time_to_datetime(skip_toggle="skip_to_datetime")
@@ -1073,7 +1139,9 @@ class Mt5DataClient(Mt5Client):
                 position=position,
             )
         )
-        return [d for d in dicts if d["symbol"] == symbol] if symbol else dicts
+        return (
+            [d for d in dicts if d["symbol"] == symbol] if symbol is not None else dicts
+        )
 
     @set_index_if_possible(index_parameters="index_keys")
     @detect_and_convert_time_to_datetime(skip_toggle="skip_to_datetime")
