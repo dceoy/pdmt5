@@ -101,7 +101,9 @@ class Mt5DataClient(Mt5Client):
 
     def _initialize_or_raise(self) -> None:
         """Initialize the client using configured credentials and raise on failure."""
-        self.initialize_and_login_mt5(login=self._selected_login)
+        self.initialize_and_login_mt5(
+            login=self._selected_login, server=self._selected_server
+        )
 
     @staticmethod
     def _as_dicts(items: Any) -> list[dict[str, Any]]:  # ruff: ignore[any-type]

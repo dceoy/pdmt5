@@ -69,6 +69,7 @@ class Mt5Client(BaseModel):
     )
     _is_initialized: bool = False
     _selected_login: int | None = None
+    _selected_server: str | None = None
 
     @staticmethod
     def _get_backend_owner(
@@ -230,6 +231,7 @@ class Mt5Client(BaseModel):
             self._is_initialized = self.mt5.initialize()
         if self._is_initialized:
             self._selected_login = login
+            self._selected_server = server
             previous_owner = self._get_backend_owner(_ACTIVE_SESSION_OWNERS, self.mt5)
             if previous_owner is not None and previous_owner is not self:
                 previous_owner._is_initialized = False  # ruff: ignore[private-member-access]
@@ -271,6 +273,7 @@ class Mt5Client(BaseModel):
         )
         if response:
             self._selected_login = login
+            self._selected_server = server
         return response
 
     @_log_mt5_last_status_code
@@ -280,6 +283,8 @@ class Mt5Client(BaseModel):
         logger.info("Shutting down MT5 connection.")
         response = self.mt5.shutdown()
         self._is_initialized = False
+        self._selected_login = None
+        self._selected_server = None
         previous_owner = self._get_backend_owner(_ACTIVE_SESSION_OWNERS, self.mt5)
         if previous_owner is not None:
             previous_owner._is_initialized = False  # ruff: ignore[private-member-access]
@@ -1128,7 +1133,9 @@ class Mt5Client(BaseModel):
         Raises:
             Mt5RuntimeError: If initialization fails.
         """
-        if not self.initialize(login=self._selected_login):
+        if not self.initialize(
+            login=self._selected_login, server=self._selected_server
+        ):
             error_message = f"MT5 initialize failed: last_error={self.mt5.last_error()}"
             raise Mt5RuntimeError(error_message)
 
