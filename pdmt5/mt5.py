@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib
 import logging
 import weakref
+from contextlib import contextmanager
 from functools import wraps
 from types import ModuleType  # ruff: ignore[typing-only-standard-library-import]
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Self, TypeVar
@@ -15,7 +16,7 @@ from weakref import WeakKeyDictionary
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
     from datetime import datetime
     from types import TracebackType
 
@@ -96,6 +97,25 @@ class Mt5Client(BaseModel):
             )
             raise Mt5RuntimeError(error_message)
 
+    def _block_until_explicit_reconnect(self) -> None:
+        """Restore the blocked, uninitialized state after displacement."""
+        self._is_initialized = False
+        self._selected_login = None
+        self._selected_server = None
+        self._requires_explicit_reinit = True
+
+    @contextmanager
+    def _restore_blocked_on_failure(
+        self, was_blocked: bool
+    ) -> Generator[None, None, None]:
+        """Restore the blocked state if a previously blocked client fails."""
+        try:
+            yield
+        except BaseException:
+            if was_blocked:
+                self._block_until_explicit_reconnect()
+            raise
+
     @staticmethod
     def _log_mt5_last_status_code(
         func: Callable[Concatenate[Mt5Client, P], R],
@@ -157,11 +177,12 @@ class Mt5Client(BaseModel):
             error_message = "MT5 backend already has an active client context."
             raise Mt5RuntimeError(error_message)
         _ACTIVE_CONTEXT_OWNERS[self.mt5] = weakref.ref(self)
+        was_blocked = not self._is_initialized and self._requires_explicit_reinit
         self._selected_login = None
         self._selected_server = None
-        self._requires_explicit_reinit = False
         try:
-            self._initialize_or_raise()
+            with self._restore_blocked_on_failure(was_blocked):
+                self._initialize_or_raise()
         except BaseException:
             _ACTIVE_CONTEXT_OWNERS.pop(self.mt5, None)
             raise
@@ -208,6 +229,7 @@ class Mt5Client(BaseModel):
             True if successful, False otherwise.
         """
         self._ensure_no_conflicting_context()
+        was_blocked = not self._is_initialized and self._requires_explicit_reinit
         initialize_kwargs = {
             k: v
             for k, v in {
@@ -218,21 +240,22 @@ class Mt5Client(BaseModel):
             }.items()
             if v is not None
         }
-        if path is not None:
-            logger.info(
-                "Initializing MT5 connection with path: %s",
-                path,
-            )
-            self._is_initialized = self.mt5.initialize(
-                path,
-                **initialize_kwargs,
-            )
-        elif initialize_kwargs:
-            logger.info("Initializing MT5 connection with parameters.")
-            self._is_initialized = self.mt5.initialize(**initialize_kwargs)
-        else:
-            logger.info("Initializing MT5 connection.")
-            self._is_initialized = self.mt5.initialize()
+        with self._restore_blocked_on_failure(was_blocked):
+            if path is not None:
+                logger.info(
+                    "Initializing MT5 connection with path: %s",
+                    path,
+                )
+                self._is_initialized = self.mt5.initialize(
+                    path,
+                    **initialize_kwargs,
+                )
+            elif initialize_kwargs:
+                logger.info("Initializing MT5 connection with parameters.")
+                self._is_initialized = self.mt5.initialize(**initialize_kwargs)
+            else:
+                logger.info("Initializing MT5 connection.")
+                self._is_initialized = self.mt5.initialize()
         if self._is_initialized:
             self._selected_login = login
             self._selected_server = server
@@ -242,6 +265,8 @@ class Mt5Client(BaseModel):
                 previous_owner._is_initialized = False  # ruff: ignore[private-member-access]
                 previous_owner._requires_explicit_reinit = True  # ruff: ignore[private-member-access]
             _ACTIVE_SESSION_OWNERS[self.mt5] = weakref.ref(self)
+        elif was_blocked:
+            self._block_until_explicit_reconnect()
         return self._is_initialized
 
     @_log_mt5_last_status_code
@@ -290,20 +315,14 @@ class Mt5Client(BaseModel):
             )
         except BaseException:
             if requires_reinit:
-                self._is_initialized = False
-                self._selected_login = None
-                self._selected_server = None
-                self._requires_explicit_reinit = True
+                self._block_until_explicit_reconnect()
             raise
         if response:
             self._selected_login = login
             self._selected_server = server
             self._requires_explicit_reinit = False
         elif requires_reinit:
-            self._is_initialized = False
-            self._selected_login = None
-            self._selected_server = None
-            self._requires_explicit_reinit = True
+            self._block_until_explicit_reconnect()
         return response
 
     def _initialize_terminal_for_login(self, path: str | None = None) -> None:

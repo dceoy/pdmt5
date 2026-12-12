@@ -169,52 +169,54 @@ class Mt5DataClient(Mt5Client):
         server_value = server if server is not None else self.config.server
         timeout_value = timeout if timeout is not None else self.config.timeout
         last_error_value: tuple[int, str] | None = None
-        for i in range(1 + max(0, self.retry_count)):
-            if i:
-                logger.warning(
-                    "Retrying MT5 initialization (%d/%d)...",
-                    i,
-                    self.retry_count,
-                )
-                time.sleep(i)
-            if not self.initialize(
-                path=path,
-                login=login_value,
-                password=password_value,
-                server=server_value,
-                timeout=timeout_value,
-            ):
-                last_error_value = self.last_error()
-                continue
-            if login_value is None:
-                return
-            try:
-                active_account = self.account_info()
-            except Mt5RuntimeError:
-                active_account = None
-            if active_account is not None and (
-                getattr(active_account, "login", None) == login_value
-                and (
-                    server_value is None
-                    or getattr(active_account, "server", None) == server_value
-                )
-            ):
-                return
-            try:
-                if self.login(
+        was_blocked = not self._is_initialized and self._requires_explicit_reinit
+        with self._restore_blocked_on_failure(was_blocked):
+            for i in range(1 + max(0, self.retry_count)):
+                if i:
+                    logger.warning(
+                        "Retrying MT5 initialization (%d/%d)...",
+                        i,
+                        self.retry_count,
+                    )
+                    time.sleep(i)
+                if not self.initialize(
+                    path=path,
                     login=login_value,
                     password=password_value,
                     server=server_value,
                     timeout=timeout_value,
                 ):
+                    last_error_value = self.last_error()
+                    continue
+                if login_value is None:
                     return
-            except Exception:
+                try:
+                    active_account = self.account_info()
+                except Mt5RuntimeError:
+                    active_account = None
+                if active_account is not None and (
+                    getattr(active_account, "login", None) == login_value
+                    and (
+                        server_value is None
+                        or getattr(active_account, "server", None) == server_value
+                    )
+                ):
+                    return
+                try:
+                    if self.login(
+                        login=login_value,
+                        password=password_value,
+                        server=server_value,
+                        timeout=timeout_value,
+                    ):
+                        return
+                except Exception:
+                    self.shutdown()
+                    self._block_until_explicit_reconnect()
+                    raise
+                last_error_value = self.last_error()
                 self.shutdown()
-                self._requires_explicit_reinit = True
-                raise
-            last_error_value = self.last_error()
-            self.shutdown()
-        self._requires_explicit_reinit = True
+        self._block_until_explicit_reconnect()
         error_message = (
             f"MT5 initialize and login failed after {self.retry_count} retries:"
             f" {last_error_value}"
