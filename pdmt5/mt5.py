@@ -266,7 +266,8 @@ class Mt5Client(BaseModel):
         Raises:
             Mt5RuntimeError: If a displaced client logs in without a server.
         """
-        if not self._is_initialized and self._requires_explicit_reinit:
+        requires_reinit = not self._is_initialized and self._requires_explicit_reinit
+        if requires_reinit:
             if server is None:
                 error_message = (
                     "MT5 login without a server requires explicit"
@@ -294,6 +295,9 @@ class Mt5Client(BaseModel):
             self._selected_login = login
             self._selected_server = server
             self._requires_explicit_reinit = False
+        elif requires_reinit:
+            self._is_initialized = False
+            self._requires_explicit_reinit = True
         return response
 
     @_log_mt5_last_status_code

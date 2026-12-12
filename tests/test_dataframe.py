@@ -3950,6 +3950,60 @@ class TestBugRegressions:
         client_a.initialize_and_login_mt5()
         assert client_a.account_info().login == 11
 
+    def test_failed_login_on_displaced_client_blocks_dispatch(
+        self, mock_mt5_import: ModuleType | None
+    ) -> None:
+        """A failed login after displacement never falls back to config dispatch."""
+        assert mock_mt5_import is not None
+        mt5_any = cast("Any", mock_mt5_import)
+        state: dict[str, Any] = {"active": (99, "Live"), "fail_login": False}
+        sent_accounts: list[tuple[int, str]] = []
+
+        def init(*, login: int = 99, server: str = "Live") -> bool:
+            state["active"] = (login, server)
+            return True
+
+        def do_login(login: int, *, server: str | None = None) -> bool:
+            if state["fail_login"]:
+                return False
+            state["active"] = (
+                login,
+                server if server is not None else state["active"][1],
+            )
+            return True
+
+        def send(_request: dict[str, Any]) -> SimpleNamespace:
+            sent_accounts.append(state["active"])
+            return SimpleNamespace(retcode=10009)
+
+        mt5_any.initialize.side_effect = init
+        mt5_any.login.side_effect = do_login
+        mt5_any.account_info.side_effect = lambda: SimpleNamespace(
+            login=state["active"][0],
+            server=state["active"][1],
+        )
+        mt5_any.order_send.side_effect = send
+        client_a = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22, server="Live"),
+            retry_count=0,
+        )
+        client_b = Mt5DataClient(
+            mt5=mock_mt5_import,
+            config=Mt5Config(login=22, server="Demo"),
+            retry_count=0,
+        )
+
+        client_a.initialize_and_login_mt5(server="Demo")
+        assert client_b.account_info().login == 22
+        state["fail_login"] = True
+        assert client_a.login(99, server="Demo") is False
+
+        with pytest.raises(Mt5RuntimeError, match="explicit reinitialization"):
+            client_a.order_send({"action": 1, "symbol": "EURUSD", "volume": 0.1})
+
+        assert sent_accounts == []
+
     @pytest.mark.parametrize("bad_index_key", ["ticket", ""])
     def test_order_send_as_df_rejects_invalid_index_keys_before_dispatch(
         self,
