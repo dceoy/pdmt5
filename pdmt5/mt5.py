@@ -47,6 +47,11 @@ class Mt5RuntimeError(RuntimeError):
         self.raw_result = raw_result
 
 
+def _without_none(values: dict[str, Any]) -> dict[str, Any]:
+    """Return the items whose value is not None."""
+    return {k: v for k, v in values.items() if v is not None}
+
+
 _ACTIVE_CONTEXT_OWNERS: WeakKeyDictionary[
     ModuleType, weakref.ReferenceType[Mt5Client]
 ] = WeakKeyDictionary()
@@ -230,16 +235,12 @@ class Mt5Client(BaseModel):
         """
         self._ensure_no_conflicting_context()
         was_blocked = not self._is_initialized and self._requires_explicit_reinit
-        initialize_kwargs = {
-            k: v
-            for k, v in {
-                "login": login,
-                "password": self._unwrap_password(password),
-                "server": server,
-                "timeout": timeout,
-            }.items()
-            if v is not None
-        }
+        initialize_kwargs = _without_none({
+            "login": login,
+            "password": self._unwrap_password(password),
+            "server": server,
+            "timeout": timeout,
+        })
         with self._restore_blocked_on_failure(was_blocked):
             if path is not None:
                 logger.info(
@@ -303,15 +304,11 @@ class Mt5Client(BaseModel):
             logger.info("Logging in to MT5 account: %d", login)
             response = self.mt5.login(
                 login,
-                **{
-                    k: v
-                    for k, v in {
-                        "password": self._unwrap_password(password),
-                        "server": server,
-                        "timeout": timeout,
-                    }.items()
-                    if v is not None
-                },
+                **_without_none({
+                    "password": self._unwrap_password(password),
+                    "server": server,
+                    "timeout": timeout,
+                }),
             )
         except BaseException:
             if requires_reinit:
@@ -363,14 +360,7 @@ class Mt5Client(BaseModel):
         Returns:
             Tuple of (terminal_version, build, release_date).
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving MT5 version information.")
-        response = self.mt5.version()
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="version",
-        )
-        return response
+        return self._call_mt5("version")
 
     @_log_mt5_last_status_code
     def last_error(self) -> tuple[int, str]:
@@ -389,13 +379,7 @@ class Mt5Client(BaseModel):
         Returns:
             AccountInfo structure.
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving account information.")
-        response = self.mt5.account_info()
-        self._validate_mt5_response_is_not_none(
-            response=response, operation="account_info"
-        )
-        return response
+        return self._call_mt5("account_info")
 
     @_log_mt5_last_status_code
     def terminal_info(self) -> Any:
@@ -404,14 +388,7 @@ class Mt5Client(BaseModel):
         Returns:
             TerminalInfo structure.
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving terminal information.")
-        response = self.mt5.terminal_info()
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="terminal_info",
-        )
-        return response
+        return self._call_mt5("terminal_info")
 
     @_log_mt5_last_status_code
     def symbols_total(self) -> int:
@@ -420,14 +397,7 @@ class Mt5Client(BaseModel):
         Returns:
             Total number of symbols.
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving total number of symbols.")
-        response = self.mt5.symbols_total()
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="symbols_total",
-        )
-        return response
+        return self._call_mt5("symbols_total")
 
     @_log_mt5_last_status_code
     def symbols_get(self, group: str | None = None) -> tuple[Any, ...]:
@@ -439,21 +409,7 @@ class Mt5Client(BaseModel):
         Returns:
             Tuple of symbol info structures.
         """
-        self._initialize_if_needed()
-        if group is not None:
-            logger.info("Retrieving symbols for group: %s", group)
-            response = self.mt5.symbols_get(group=group)
-            context = f"group={group}"
-        else:
-            logger.info("Retrieving all symbols.")
-            response = self.mt5.symbols_get()
-            context = None
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="symbols_get",
-            context=context,
-        )
-        return response
+        return self._call_mt5("symbols_get", filters={"group": group})
 
     @_log_mt5_last_status_code
     def symbol_info(self, symbol: str) -> Any:
@@ -465,15 +421,7 @@ class Mt5Client(BaseModel):
         Returns:
             Symbol info structure.
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving information for symbol: %s", symbol)
-        response = self.mt5.symbol_info(symbol)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="symbol_info",
-            context=f"symbol={symbol}",
-        )
-        return response
+        return self._call_mt5("symbol_info", {"symbol": symbol})
 
     @_log_mt5_last_status_code
     def symbol_info_tick(self, symbol: str) -> Any:
@@ -485,15 +433,7 @@ class Mt5Client(BaseModel):
         Returns:
             Tick info structure.
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving last tick for symbol: %s", symbol)
-        response = self.mt5.symbol_info_tick(symbol)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="symbol_info_tick",
-            context=f"symbol={symbol}",
-        )
-        return response
+        return self._call_mt5("symbol_info_tick", {"symbol": symbol})
 
     @_log_mt5_last_status_code
     def symbol_select(self, symbol: str, enable: bool = True) -> bool:
@@ -506,15 +446,7 @@ class Mt5Client(BaseModel):
         Returns:
             True if successful, False otherwise.
         """
-        self._initialize_if_needed()
-        logger.info("Selecting symbol: %s, enable=%s", symbol, enable)
-        response = self.mt5.symbol_select(symbol, enable)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="symbol_select",
-            context=f"symbol={symbol}, enable={enable}",
-        )
-        return response
+        return self._call_mt5("symbol_select", {"symbol": symbol, "enable": enable})
 
     @_log_mt5_last_status_code
     def market_book_add(self, symbol: str) -> bool:
@@ -526,15 +458,7 @@ class Mt5Client(BaseModel):
         Returns:
             True if successful, False otherwise.
         """  # ruff: ignore[line-too-long]
-        self._initialize_if_needed()
-        logger.info("Adding market book for symbol: %s", symbol)
-        response = self.mt5.market_book_add(symbol)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="market_book_add",
-            context=f"symbol={symbol}",
-        )
-        return response
+        return self._call_mt5("market_book_add", {"symbol": symbol})
 
     @_log_mt5_last_status_code
     def market_book_get(self, symbol: str) -> tuple[Any, ...]:
@@ -546,15 +470,7 @@ class Mt5Client(BaseModel):
         Returns:
             Tuple of BookInfo structures.
         """  # ruff: ignore[line-too-long]
-        self._initialize_if_needed()
-        logger.info("Retrieving market book for symbol: %s", symbol)
-        response = self.mt5.market_book_get(symbol)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="market_book_get",
-            context=f"symbol={symbol}",
-        )
-        return response
+        return self._call_mt5("market_book_get", {"symbol": symbol})
 
     @_log_mt5_last_status_code
     def market_book_release(self, symbol: str) -> bool:
@@ -566,15 +482,7 @@ class Mt5Client(BaseModel):
         Returns:
             True if successful, False otherwise.
         """  # ruff: ignore[line-too-long]
-        self._initialize_if_needed()
-        logger.info("Releasing market book for symbol: %s", symbol)
-        response = self.mt5.market_book_release(symbol)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="market_book_release",
-            context=f"symbol={symbol}",
-        )
-        return response
+        return self._call_mt5("market_book_release", {"symbol": symbol})
 
     @_log_mt5_last_status_code
     def copy_rates_from(
@@ -595,24 +503,15 @@ class Mt5Client(BaseModel):
         Returns:
             Array of rates.
         """
-        self._initialize_if_needed()
-        logger.info(
-            "Copying rates from symbol: %s, timeframe: %d, date_from: %s, count: %d",
-            symbol,
-            timeframe,
-            date_from,
-            count,
+        return self._call_mt5(
+            "copy_rates_from",
+            {
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "date_from": date_from,
+                "count": count,
+            },
         )
-        response = self.mt5.copy_rates_from(symbol, timeframe, date_from, count)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="copy_rates_from",
-            context=(
-                f"symbol={symbol}, timeframe={timeframe},"
-                f" date_from={date_from}, count={count}"
-            ),
-        )
-        return response
 
     @_log_mt5_last_status_code
     def copy_rates_from_pos(
@@ -633,27 +532,15 @@ class Mt5Client(BaseModel):
         Returns:
             Array of rates.
         """
-        self._initialize_if_needed()
-        logger.info(
-            (
-                "Copying rates from position:"
-                " symbol=%s, timeframe=%d, start_pos=%d, count=%d"
-            ),
-            symbol,
-            timeframe,
-            start_pos,
-            count,
+        return self._call_mt5(
+            "copy_rates_from_pos",
+            {
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "start_pos": start_pos,
+                "count": count,
+            },
         )
-        response = self.mt5.copy_rates_from_pos(symbol, timeframe, start_pos, count)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="copy_rates_from_pos",
-            context=(
-                f"symbol={symbol}, timeframe={timeframe},"
-                f" start_pos={start_pos}, count={count}"
-            ),
-        )
-        return response
 
     @_log_mt5_last_status_code
     def copy_rates_range(
@@ -674,24 +561,15 @@ class Mt5Client(BaseModel):
         Returns:
             Array of rates.
         """
-        self._initialize_if_needed()
-        logger.info(
-            "Copying rates range: symbol=%s, timeframe=%d, date_from=%s, date_to=%s",
-            symbol,
-            timeframe,
-            date_from,
-            date_to,
+        return self._call_mt5(
+            "copy_rates_range",
+            {
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "date_from": date_from,
+                "date_to": date_to,
+            },
         )
-        response = self.mt5.copy_rates_range(symbol, timeframe, date_from, date_to)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="copy_rates_range",
-            context=(
-                f"symbol={symbol}, timeframe={timeframe},"
-                f" date_from={date_from}, date_to={date_to}"
-            ),
-        )
-        return response
 
     @_log_mt5_last_status_code
     def copy_ticks_from(
@@ -712,23 +590,10 @@ class Mt5Client(BaseModel):
         Returns:
             Array of ticks.
         """
-        self._initialize_if_needed()
-        logger.info(
-            "Copying ticks from symbol: %s, date_from: %s, count: %d, flags: %d",
-            symbol,
-            date_from,
-            count,
-            flags,
+        return self._call_mt5(
+            "copy_ticks_from",
+            {"symbol": symbol, "date_from": date_from, "count": count, "flags": flags},
         )
-        response = self.mt5.copy_ticks_from(symbol, date_from, count, flags)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="copy_ticks_from",
-            context=(
-                f"symbol={symbol}, date_from={date_from}, count={count}, flags={flags}"
-            ),
-        )
-        return response
 
     @_log_mt5_last_status_code
     def copy_ticks_range(
@@ -749,24 +614,15 @@ class Mt5Client(BaseModel):
         Returns:
             Array of ticks.
         """
-        self._initialize_if_needed()
-        logger.info(
-            "Copying ticks range: symbol=%s, date_from=%s, date_to=%s, flags=%d",
-            symbol,
-            date_from,
-            date_to,
-            flags,
+        return self._call_mt5(
+            "copy_ticks_range",
+            {
+                "symbol": symbol,
+                "date_from": date_from,
+                "date_to": date_to,
+                "flags": flags,
+            },
         )
-        response = self.mt5.copy_ticks_range(symbol, date_from, date_to, flags)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="copy_ticks_range",
-            context=(
-                f"symbol={symbol}, date_from={date_from},"
-                f" date_to={date_to}, flags={flags}"
-            ),
-        )
-        return response
 
     @_log_mt5_last_status_code
     def orders_total(self) -> int:
@@ -775,14 +631,7 @@ class Mt5Client(BaseModel):
         Returns:
             Number of active orders.
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving total number of active orders.")
-        response = self.mt5.orders_total()
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="orders_total",
-        )
-        return response
+        return self._call_mt5("orders_total")
 
     @_log_mt5_last_status_code
     def orders_get(
@@ -801,30 +650,9 @@ class Mt5Client(BaseModel):
         Returns:
             Tuple of order info structures.
         """
-        self._validate_filters_are_exclusive(symbol=symbol, group=group, ticket=ticket)
-        self._initialize_if_needed()
-        if ticket is not None:
-            logger.info("Retrieving order with ticket: %d", ticket)
-            response = self.mt5.orders_get(ticket=ticket)
-            context = f"ticket={ticket}"
-        elif group is not None:
-            logger.info("Retrieving orders for group: %s", group)
-            response = self.mt5.orders_get(group=group)
-            context = f"group={group}"
-        elif symbol is not None:
-            logger.info("Retrieving orders for symbol: %s", symbol)
-            response = self.mt5.orders_get(symbol=symbol)
-            context = f"symbol={symbol}"
-        else:
-            logger.info("Retrieving all active orders.")
-            response = self.mt5.orders_get()
-            context = None
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="orders_get",
-            context=context,
-        )
-        return response
+        filters = {"symbol": symbol, "group": group, "ticket": ticket}
+        self._validate_filters_are_exclusive(**filters)
+        return self._call_mt5("orders_get", filters=filters)
 
     @_log_mt5_last_status_code
     def order_calc_margin(
@@ -845,21 +673,10 @@ class Mt5Client(BaseModel):
         Returns:
             Required margin amount.
         """  # ruff: ignore[line-too-long]
-        self._initialize_if_needed()
-        logger.info(
-            "Calculating margin: action=%d, symbol=%s, volume=%.2f, price=%.5f",
-            action,
-            symbol,
-            volume,
-            price,
+        return self._call_mt5(
+            "order_calc_margin",
+            {"action": action, "symbol": symbol, "volume": volume, "price": price},
         )
-        response = self.mt5.order_calc_margin(action, symbol, volume, price)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="order_calc_margin",
-            context=f"action={action}, symbol={symbol}, volume={volume}, price={price}",
-        )
-        return response
 
     @_log_mt5_last_status_code
     def order_calc_profit(
@@ -882,30 +699,16 @@ class Mt5Client(BaseModel):
         Returns:
             Calculated profit.
         """
-        self._initialize_if_needed()
-        logger.info(
-            (
-                "Calculating profit: action=%d, symbol=%s, volume=%.2f,"
-                " price_open=%.5f, price_close=%.5f"
-            ),
-            action,
-            symbol,
-            volume,
-            price_open,
-            price_close,
+        return self._call_mt5(
+            "order_calc_profit",
+            {
+                "action": action,
+                "symbol": symbol,
+                "volume": volume,
+                "price_open": price_open,
+                "price_close": price_close,
+            },
         )
-        response = self.mt5.order_calc_profit(
-            action, symbol, volume, price_open, price_close
-        )
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="order_calc_profit",
-            context=(
-                f"action={action}, symbol={symbol}, volume={volume},"
-                f" price_open={price_open}, price_close={price_close}"
-            ),
-        )
-        return response
 
     @_log_mt5_last_status_code
     def order_check(self, request: dict[str, Any]) -> Any:
@@ -917,15 +720,7 @@ class Mt5Client(BaseModel):
         Returns:
             OrderCheckResult structure.
         """
-        self._initialize_if_needed()
-        logger.info("Checking order with request: %s", request)
-        response = self.mt5.order_check(request)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="order_check",
-            context=f"request={request}",
-        )
-        return response
+        return self._call_mt5("order_check", {"request": request})
 
     @_log_mt5_last_status_code
     def order_send(self, request: dict[str, Any]) -> Any:
@@ -937,15 +732,7 @@ class Mt5Client(BaseModel):
         Returns:
             OrderSendResult structure.
         """  # ruff: ignore[line-too-long]
-        self._initialize_if_needed()
-        logger.info("Sending order with request: %s", request)
-        response = self.mt5.order_send(request)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="order_send",
-            context=f"request={request}",
-        )
-        return response
+        return self._call_mt5("order_send", {"request": request})
 
     @_log_mt5_last_status_code
     def positions_total(self) -> int:
@@ -954,14 +741,7 @@ class Mt5Client(BaseModel):
         Returns:
             Number of open positions.
         """
-        self._initialize_if_needed()
-        logger.info("Retrieving total number of open positions.")
-        response = self.mt5.positions_total()
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="positions_total",
-        )
-        return response
+        return self._call_mt5("positions_total")
 
     @_log_mt5_last_status_code
     def positions_get(
@@ -980,30 +760,9 @@ class Mt5Client(BaseModel):
         Returns:
             Tuple of position info structures.
         """
-        self._validate_filters_are_exclusive(symbol=symbol, group=group, ticket=ticket)
-        self._initialize_if_needed()
-        if ticket is not None:
-            logger.info("Retrieving position with ticket: %d", ticket)
-            response = self.mt5.positions_get(ticket=ticket)
-            context = f"ticket={ticket}"
-        elif group is not None:
-            logger.info("Retrieving positions for group: %s", group)
-            response = self.mt5.positions_get(group=group)
-            context = f"group={group}"
-        elif symbol is not None:
-            logger.info("Retrieving positions for symbol: %s", symbol)
-            response = self.mt5.positions_get(symbol=symbol)
-            context = f"symbol={symbol}"
-        else:
-            logger.info("Retrieving all open positions.")
-            response = self.mt5.positions_get()
-            context = None
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="positions_get",
-            context=context,
-        )
-        return response
+        filters = {"symbol": symbol, "group": group, "ticket": ticket}
+        self._validate_filters_are_exclusive(**filters)
+        return self._call_mt5("positions_get", filters=filters)
 
     @_log_mt5_last_status_code
     def history_orders_total(
@@ -1020,19 +779,9 @@ class Mt5Client(BaseModel):
         Returns:
             Number of historical orders.
         """
-        self._initialize_if_needed()
-        logger.info(
-            "Retrieving total number of historical orders from %s to %s",
-            date_from,
-            date_to,
+        return self._call_mt5(
+            "history_orders_total", {"date_from": date_from, "date_to": date_to}
         )
-        response = self.mt5.history_orders_total(date_from, date_to)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="history_orders_total",
-            context=f"date_from={date_from}, date_to={date_to}",
-        )
-        return response
 
     @_log_mt5_last_status_code
     def history_orders_get(
@@ -1056,45 +805,14 @@ class Mt5Client(BaseModel):
         Returns:
             Tuple of historical order info structures.
         """  # ruff: ignore[line-too-long]
-        self._validate_history_filters(
+        return self._call_mt5_history(
+            "history_orders_get",
             date_from=date_from,
             date_to=date_to,
             group=group,
             ticket=ticket,
             position=position,
         )
-        self._initialize_if_needed()
-        if ticket is not None:
-            logger.info("Retrieving order with ticket: %d", ticket)
-            response = self.mt5.history_orders_get(ticket=ticket)
-            context = f"ticket={ticket}"
-        elif position is not None:
-            logger.info("Retrieving order for position: %d", position)
-            response = self.mt5.history_orders_get(position=position)
-            context = f"position={position}"
-        elif group is not None:
-            logger.info(
-                "Retrieving orders for group: %s, date_from: %s, date_to: %s",
-                group,
-                date_from,
-                date_to,
-            )
-            response = self.mt5.history_orders_get(date_from, date_to, group=group)
-            context = f"date_from={date_from}, date_to={date_to}, group={group}"
-        else:
-            logger.info(
-                "Retrieving all historical orders from %s to %s",
-                date_from,
-                date_to,
-            )
-            response = self.mt5.history_orders_get(date_from, date_to)
-            context = f"date_from={date_from}, date_to={date_to}"
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="history_orders_get",
-            context=context,
-        )
-        return response
 
     @_log_mt5_last_status_code
     def history_deals_total(
@@ -1111,19 +829,9 @@ class Mt5Client(BaseModel):
         Returns:
             Number of historical deals.
         """
-        self._initialize_if_needed()
-        logger.info(
-            "Retrieving total number of historical deals from %s to %s",
-            date_from,
-            date_to,
+        return self._call_mt5(
+            "history_deals_total", {"date_from": date_from, "date_to": date_to}
         )
-        response = self.mt5.history_deals_total(date_from, date_to)
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="history_deals_total",
-            context=f"date_from={date_from}, date_to={date_to}",
-        )
-        return response
 
     @_log_mt5_last_status_code
     def history_deals_get(
@@ -1147,6 +855,61 @@ class Mt5Client(BaseModel):
         Returns:
             Tuple of historical deal info structures.
         """  # ruff: ignore[line-too-long]
+        return self._call_mt5_history(
+            "history_deals_get",
+            date_from=date_from,
+            date_to=date_to,
+            group=group,
+            ticket=ticket,
+            position=position,
+        )
+
+    def _call_mt5(
+        self,
+        operation: str,
+        args: dict[str, Any] | None = None,
+        filters: dict[str, Any] | None = None,
+    ) -> Any:
+        """Call an MT5 function after lazy initialization and reject None.
+
+        Args:
+            operation: MetaTrader5 function name.
+            args: Named arguments passed positionally, in order.
+            filters: Keyword arguments; those set to None are omitted.
+
+        Returns:
+            The raw MT5 response.
+
+        Raises:
+            Mt5RuntimeError: If MT5 returns None.
+        """
+        self._initialize_if_needed()
+        args = args or {}
+        kwargs = _without_none(filters or {})
+        context = ", ".join(f"{k}={v}" for k, v in {**args, **kwargs}.items())
+        logger.info("Calling MT5 %s(%s)", operation, context)
+        response = getattr(self.mt5, operation)(*args.values(), **kwargs)
+        if response is None:
+            error_message = (
+                f"MT5 {operation} returned None: last_error={self.mt5.last_error()}"
+            ) + (f" context={context}" if context else "")
+            raise Mt5RuntimeError(error_message)
+        return response
+
+    def _call_mt5_history(
+        self,
+        operation: str,
+        date_from: datetime | int | None,
+        date_to: datetime | int | None,
+        group: str | None,
+        ticket: int | None,
+        position: int | None,
+    ) -> tuple[Any, ...]:
+        """Call an MT5 history getter by ticket, by position, or by date range.
+
+        Returns:
+            Tuple of history info structures.
+        """
         self._validate_history_filters(
             date_from=date_from,
             date_to=date_to,
@@ -1154,38 +917,13 @@ class Mt5Client(BaseModel):
             ticket=ticket,
             position=position,
         )
-        self._initialize_if_needed()
-        if ticket is not None:
-            logger.info("Retrieving deal with ticket: %d", ticket)
-            response = self.mt5.history_deals_get(ticket=ticket)
-            context = f"ticket={ticket}"
-        elif position is not None:
-            logger.info("Retrieving deal for position: %d", position)
-            response = self.mt5.history_deals_get(position=position)
-            context = f"position={position}"
-        elif group is not None:
-            logger.info(
-                "Retrieving deals for group: %s, date_from: %s, date_to: %s",
-                group,
-                date_from,
-                date_to,
+        if ticket is not None or position is not None:
+            return self._call_mt5(
+                operation, filters={"ticket": ticket, "position": position}
             )
-            response = self.mt5.history_deals_get(date_from, date_to, group=group)
-            context = f"date_from={date_from}, date_to={date_to}, group={group}"
-        else:
-            logger.info(
-                "Retrieving all historical deals from %s to %s",
-                date_from,
-                date_to,
-            )
-            response = self.mt5.history_deals_get(date_from, date_to)
-            context = f"date_from={date_from}, date_to={date_to}"
-        self._validate_mt5_response_is_not_none(
-            response=response,
-            operation="history_deals_get",
-            context=context,
+        return self._call_mt5(
+            operation, {"date_from": date_from, "date_to": date_to}, {"group": group}
         )
-        return response
 
     def _initialize_if_needed(self) -> None:
         """Ensure the MetaTrader5 client is initialized before performing operations.
@@ -1285,26 +1023,3 @@ class Mt5Client(BaseModel):
                 " if not using ticket or position."
             )
             raise ValueError(error_message)
-
-    def _validate_mt5_response_is_not_none(
-        self,
-        response: Any,
-        operation: str,
-        context: str | None = None,
-    ) -> None:
-        """Validate that the MetaTrader5 response is not None.
-
-        Args:
-            response: The response object to validate.
-            operation: Name of the operation being validated.
-            context: Additional context about the operation.
-
-        Raises:
-            Mt5RuntimeError: With error details from MetaTrader5.
-        """
-        if response is None:
-            error_message = (
-                f"MT5 {operation} returned {response}:"
-                f" last_error={self.mt5.last_error()}"
-            ) + (f" context={context}" if context else "")
-            raise Mt5RuntimeError(error_message)

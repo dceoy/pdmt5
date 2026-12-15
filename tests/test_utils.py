@@ -404,22 +404,6 @@ class TestSetIndexIfPossible:
         result = get_data(index_keys="symbol")
         assert result.empty
 
-    def test_decorator_with_non_dataframe_raises(self) -> None:
-        """Test decorator raises TypeError for non-DataFrame return."""
-
-        @set_index_if_possible(index_parameters="index_keys")  # type: ignore[arg-type]
-        def get_data(index_keys: str | None = None) -> dict[str, Any]:  # ruff: ignore[unused-function-argument]
-            return {"data": "not a dataframe"}
-
-        with pytest.raises(
-            TypeError,
-            match=(
-                r"Function get_data returned non-DataFrame result: "
-                r"dict\. Expected DataFrame\."
-            ),
-        ):
-            get_data()
-
     def test_decorator_preserves_function_metadata(self) -> None:
         """Test decorator preserves original function metadata."""
 

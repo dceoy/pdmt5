@@ -75,10 +75,10 @@ Boolean-returning MT5 wrappers, such as `initialize()`, `login()`,
 MT5-side failure by returning `False`. pdmt5 does not convert that `False`
 into an exception, so callers must check the return value themselves.
 
-Methods whose native MT5 result is validated for `None` (via
-`_validate_mt5_response_is_not_none()`) raise `Mt5RuntimeError` only when MT5
-returns `None`; any other response, including one whose fields indicate
-failure (such as an `order_send()` `retcode`), is returned as-is.
+Methods whose native MT5 result is validated for `None` (via `_call_mt5()`)
+raise `Mt5RuntimeError` only when MT5 returns `None`; any other response,
+including one whose fields indicate failure (such as an `order_send()`
+`retcode`), is returned as-is.
 
 Failed initialization raises `Mt5RuntimeError` through `_initialize_or_raise()`,
 which runs both when entering the `Mt5Client` context manager and implicitly,
