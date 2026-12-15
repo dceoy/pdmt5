@@ -1957,39 +1957,6 @@ class TestMt5DataClientValidation:
                 date_from=date_from, date_to=date_to
             )
 
-    @pytest.mark.parametrize(
-        ("value", "name"),
-        [
-            (1.0, "volume"),
-            (0.1, "volume"),
-        ],
-    )
-    def test_validate_positive_value_valid(self, value: float, name: str) -> None:
-        """Test _validate_positive_value with valid values."""
-        Mt5DataClient._validate_positive_value(  # type: ignore[reportPrivateUsage]
-            value=value,
-            name=name,
-        )
-
-    @pytest.mark.parametrize(
-        ("value", "name", "match"),
-        [
-            (0, "volume", r"Invalid volume: 0\. Volume must be positive\."),
-            (-1, "volume", r"Invalid volume: -1\. Volume must be positive\."),
-            (0, "price_open", r"Invalid price_open: 0\. Price must be positive\."),
-            (-1, "price_close", r"Invalid price_close: -1\. Price must be positive\."),
-        ],
-    )
-    def test_validate_positive_value_invalid(
-        self, value: int, name: str, match: str
-    ) -> None:
-        """Test _validate_positive_value with invalid values."""
-        with pytest.raises(ValueError, match=match):
-            Mt5DataClient._validate_positive_value(  # type: ignore[reportPrivateUsage]
-                value=value,
-                name=name,
-            )
-
     @pytest.mark.parametrize("position", [0, 10])
     def test_validate_non_negative_position_valid(self, position: int) -> None:
         """Test _validate_non_negative_position with valid positions."""
@@ -2753,33 +2720,30 @@ class TestMt5DataClientCoverageMissing:
             assert col in result.columns
 
     @pytest.mark.parametrize(
-        ("input_dict", "kwargs", "expected"),
+        ("input_dict", "expected"),
         [
-            ({"a": 1, "b": 2, "c": 3}, {}, {"a": 1, "b": 2, "c": 3}),
+            ({"a": 1, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}),
             (
                 {"a": 1, "nested": {"x": 10, "y": 20}, "b": 2},
-                {},
                 {"a": 1, "nested_x": 10, "nested_y": 20, "b": 2},
             ),
             (
                 {"level1": {"level2": {"level3": "value"}}, "simple": "value2"},
-                {"sep": "-"},
-                {"level1-level2": {"level3": "value"}, "simple": "value2"},
+                {"level1_level2": {"level3": "value"}, "simple": "value2"},
             ),
         ],
-        ids=["simple", "nested", "custom_separator"],
+        ids=["simple", "nested", "one_level_only"],
     )
     def test_flatten_dict_to_one_level(
         self,
         mock_mt5_import: ModuleType,
         input_dict: dict[str, Any],
-        kwargs: dict[str, Any],
         expected: dict[str, Any],
     ) -> None:
         """Test _flatten_dict_to_one_level with various input structures."""
         client = Mt5DataClient(mt5=mock_mt5_import)
         result = client._flatten_dict_to_one_level(  # type: ignore[reportPrivateUsage]
-            input_dict, **kwargs
+            input_dict
         )
         assert result == expected
 

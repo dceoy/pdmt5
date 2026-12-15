@@ -134,13 +134,7 @@ def set_index_if_possible(
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> pd.DataFrame:
             bound_arguments = signature.bind_partial(*args, **kwargs).arguments
             result = func(*args, **kwargs)
-            if not isinstance(result, pd.DataFrame):  # type: ignore[reportUnnecessaryIsInstance]
-                error_message = (
-                    f"Function {func.__name__} returned non-DataFrame result: "
-                    f"{type(result).__name__}. Expected DataFrame."
-                )
-                raise TypeError(error_message)
-            elif (
+            if (
                 index_parameters
                 and bound_arguments.get(index_parameters)
                 and not result.empty

@@ -130,11 +130,6 @@ class Mt5DataClient(Mt5Client):
         """Return DataFrame rows as dictionaries."""
         return cast("list[dict[str, Any]]", df.to_dict(orient="records"))
 
-    @staticmethod
-    def _as_single_row_df(data: dict[str, Any]) -> pd.DataFrame:
-        """Return a one-row DataFrame from a dictionary."""
-        return pd.DataFrame([data])
-
     def initialize_and_login_mt5(
         self,
         path: str | None = None,
@@ -246,7 +241,7 @@ class Mt5DataClient(Mt5Client):
         Returns:
             DataFrame with MetaTrader5 version information.
         """
-        return self._as_single_row_df(self.version_as_dict())
+        return pd.DataFrame([self.version_as_dict()])
 
     def last_error_as_dict(self) -> dict[str, Any]:
         """Get the last error information as a dictionary.
@@ -267,7 +262,7 @@ class Mt5DataClient(Mt5Client):
         Returns:
             DataFrame with last error information.
         """
-        return self._as_single_row_df(self.last_error_as_dict())
+        return pd.DataFrame([self.last_error_as_dict()])
 
     def account_info_as_dict(self) -> dict[str, Any]:
         """Get info on the current account as a dictionary.
@@ -287,7 +282,7 @@ class Mt5DataClient(Mt5Client):
         Returns:
             DataFrame with account information.
         """
-        return self._as_single_row_df(self.account_info_as_dict())
+        return pd.DataFrame([self.account_info_as_dict()])
 
     def terminal_info_as_dict(self) -> dict[str, Any]:
         """Get the connected terminal status and settings as a dictionary.
@@ -307,7 +302,7 @@ class Mt5DataClient(Mt5Client):
         Returns:
             DataFrame with terminal information.
         """
-        return self._as_single_row_df(self.terminal_info_as_dict())
+        return pd.DataFrame([self.terminal_info_as_dict()])
 
     @detect_and_convert_time_to_datetime(skip_toggle="skip_to_datetime")
     def symbols_get_as_dicts(
@@ -383,9 +378,9 @@ class Mt5DataClient(Mt5Client):
         Returns:
             DataFrame with symbol information.
         """
-        return self._as_single_row_df(
+        return pd.DataFrame([
             self.symbol_info_as_dict(symbol=symbol, skip_to_datetime=True)
-        )
+        ])
 
     @detect_and_convert_time_to_datetime(skip_toggle="skip_to_datetime")
     def symbol_info_tick_as_dict(
@@ -422,9 +417,9 @@ class Mt5DataClient(Mt5Client):
         Returns:
             DataFrame with tick information.
         """
-        return self._as_single_row_df(
+        return pd.DataFrame([
             self.symbol_info_tick_as_dict(symbol=symbol, skip_to_datetime=True)
-        )
+        ])
 
     @detect_and_convert_time_to_datetime(skip_toggle="skip_to_datetime")
     def market_book_get_as_dicts(
@@ -877,11 +872,11 @@ class Mt5DataClient(Mt5Client):
         Returns:
             DataFrame with order check results.
         """  # ruff: ignore[line-too-long]
-        return self._as_single_row_df(
+        return pd.DataFrame([
             self._flatten_dict_to_one_level(
-                dictionary=self.order_check_as_dict(request=request),
+                dictionary=self.order_check_as_dict(request=request)
             )
-        )
+        ])
 
     def order_send_as_dict(self, request: dict[str, Any]) -> dict[str, Any]:
         """Send a request to perform a trading operation from the terminal to the trade server as a dictionary.
@@ -925,11 +920,11 @@ class Mt5DataClient(Mt5Client):
             raise ValueError(error_message)
         raw_result = self.order_send(request=request)
         try:
-            df = self._as_single_row_df(
+            df = pd.DataFrame([
                 self._flatten_dict_to_one_level(
-                    dictionary=self._as_order_result_dict(raw_result),
+                    dictionary=self._as_order_result_dict(raw_result)
                 )
-            )
+            ])
             if index_keys is not None:
                 df = df.set_index(index_keys)
         except Exception as exc:
@@ -1261,25 +1256,6 @@ class Mt5DataClient(Mt5Client):
             raise ValueError(error_message)
 
     @staticmethod
-    def _validate_positive_value(value: float, name: str) -> None:
-        """Validate that a value is positive.
-
-        Args:
-            value: Value to validate.
-            name: Name of the value for error message.
-
-        Raises:
-            ValueError: If value is not positive.
-        """
-        if value <= 0:
-            if name.startswith("price_"):
-                display_name = "Price"
-            else:
-                display_name = name.replace("_", " ").capitalize()
-            error_message = f"Invalid {name}: {value}. {display_name} must be positive."
-            raise ValueError(error_message)
-
-    @staticmethod
     def _validate_non_negative_position(position: int) -> None:
         """Validate that position is non-negative.
 
@@ -1296,15 +1272,11 @@ class Mt5DataClient(Mt5Client):
             raise ValueError(error_message)
 
     @staticmethod
-    def _flatten_dict_to_one_level(
-        dictionary: dict[str, Any],
-        sep: str = "_",
-    ) -> dict[str, Any]:
-        """Flatten a dictionary to one level with nested keys.
+    def _flatten_dict_to_one_level(dictionary: dict[str, Any]) -> dict[str, Any]:
+        """Flatten nested dictionary values one level into ``parent_child`` keys.
 
         Args:
             dictionary: Dictionary to flatten.
-            sep: Separator for nested keys.
 
         Returns:
             Flattened dictionary.
@@ -1313,7 +1285,7 @@ class Mt5DataClient(Mt5Client):
         for k, v in dictionary.items():
             if isinstance(v, dict):
                 nested = cast("dict[str, Any]", v)
-                items.extend((f"{k}{sep}{sk}", sv) for sk, sv in nested.items())
+                items.extend((f"{k}_{sk}", sv) for sk, sv in nested.items())
             else:
                 items.append((k, v))
         return dict(items)
