@@ -197,10 +197,10 @@ non-positive counts, raise <code>ValueError</code>.</p>
 <code>symbol_select()</code>, <code>market_book_add()</code>, and <code>market_book_release()</code>, report an
 MT5-side failure by returning <code>False</code>. pdmt5 does not convert that <code>False</code>
 into an exception, so callers must check the return value themselves.</p>
-<p>Methods whose native MT5 result is validated for <code>None</code> (via
-<code>_validate_mt5_response_is_not_none()</code>) raise <code>Mt5RuntimeError</code> only when MT5
-returns <code>None</code>; any other response, including one whose fields indicate
-failure (such as an <code>order_send()</code> <code>retcode</code>), is returned as-is.</p>
+<p>Methods whose native MT5 result is validated for <code>None</code> (via <code>_call_mt5()</code>)
+raise <code>Mt5RuntimeError</code> only when MT5 returns <code>None</code>; any other response,
+including one whose fields indicate failure (such as an <code>order_send()</code>
+<code>retcode</code>), is returned as-is.</p>
 <p>Failed initialization raises <code>Mt5RuntimeError</code> through <code>_initialize_or_raise()</code>,
 which runs both when entering the <code>Mt5Client</code> context manager and implicitly,
 via <code>_initialize_if_needed()</code>, before other raw MT5 calls that require an
