@@ -49,54 +49,6 @@ _ORDER_TYPE_ALIASES: Final[dict[str, int]] = {
     "CLOSE_BY": 8,
 }
 
-_TIMEFRAME_OFFICIAL_NAMES: Final[tuple[str, ...]] = tuple(
-    f"TIMEFRAME_{name}" for name in _TIMEFRAME_ALIASES
-)
-_COPY_TICKS_OFFICIAL_NAMES: Final[tuple[str, ...]] = tuple(
-    f"COPY_TICKS_{name}" for name in _COPY_TICKS_ALIASES
-)
-_ORDER_TYPE_OFFICIAL_NAMES: Final[tuple[str, ...]] = tuple(
-    f"ORDER_TYPE_{name}" for name in _ORDER_TYPE_ALIASES
-)
-
-_TIMEFRAME_OFFICIAL_MAP: Final[dict[str, int]] = dict(
-    zip(
-        _TIMEFRAME_OFFICIAL_NAMES,
-        _TIMEFRAME_ALIASES.values(),
-        strict=True,
-    )
-)
-_COPY_TICKS_OFFICIAL_MAP: Final[dict[str, int]] = dict(
-    zip(
-        _COPY_TICKS_OFFICIAL_NAMES,
-        _COPY_TICKS_ALIASES.values(),
-        strict=True,
-    )
-)
-_ORDER_TYPE_OFFICIAL_MAP: Final[dict[str, int]] = dict(
-    zip(
-        _ORDER_TYPE_OFFICIAL_NAMES,
-        _ORDER_TYPE_ALIASES.values(),
-        strict=True,
-    )
-)
-
-_TIMEFRAME_MAP: Final[dict[str, int]] = {
-    **_TIMEFRAME_OFFICIAL_MAP,
-    **_TIMEFRAME_ALIASES,
-}
-_COPY_TICKS_MAP: Final[dict[str, int]] = {
-    **_COPY_TICKS_OFFICIAL_MAP,
-    **_COPY_TICKS_ALIASES,
-}
-_ORDER_TYPE_MAP: Final[dict[str, int]] = {
-    **_ORDER_TYPE_OFFICIAL_MAP,
-    **_ORDER_TYPE_ALIASES,
-}
-TIMEFRAME_MAP: Final[Mapping[str, int]] = MappingProxyType(_TIMEFRAME_MAP)
-COPY_TICKS_MAP: Final[Mapping[str, int]] = MappingProxyType(_COPY_TICKS_MAP)
-ORDER_TYPE_MAP: Final[Mapping[str, int]] = MappingProxyType(_ORDER_TYPE_MAP)
-
 
 @dataclass(frozen=True)
 class _ConstantFamily:
@@ -148,24 +100,38 @@ class _ConstantFamily:
         return value_map[parsed_value]
 
 
-_TIMEFRAME_FAMILY: Final[_ConstantFamily] = _ConstantFamily(
-    label="MT5 timeframe",
-    mapping=_TIMEFRAME_MAP,
-    official_names=_TIMEFRAME_OFFICIAL_NAMES,
-    alias_names=tuple(_TIMEFRAME_ALIASES),
+def _constant_family(
+    label: str, prefix: str, aliases: dict[str, int]
+) -> _ConstantFamily:
+    """Build a family whose official names are ``{prefix}_{alias}``.
+
+    Returns:
+        Constant family accepting both official names and short aliases.
+    """
+    official_names = tuple(f"{prefix}_{name}" for name in aliases)
+    return _ConstantFamily(
+        label=label,
+        mapping=MappingProxyType({
+            **dict(zip(official_names, aliases.values(), strict=True)),
+            **aliases,
+        }),
+        official_names=official_names,
+        alias_names=tuple(aliases),
+    )
+
+
+_TIMEFRAME_FAMILY: Final[_ConstantFamily] = _constant_family(
+    "MT5 timeframe", "TIMEFRAME", _TIMEFRAME_ALIASES
 )
-_COPY_TICKS_FAMILY: Final[_ConstantFamily] = _ConstantFamily(
-    label="MT5 COPY_TICKS flag",
-    mapping=_COPY_TICKS_MAP,
-    official_names=_COPY_TICKS_OFFICIAL_NAMES,
-    alias_names=tuple(_COPY_TICKS_ALIASES),
+_COPY_TICKS_FAMILY: Final[_ConstantFamily] = _constant_family(
+    "MT5 COPY_TICKS flag", "COPY_TICKS", _COPY_TICKS_ALIASES
 )
-_ORDER_TYPE_FAMILY: Final[_ConstantFamily] = _ConstantFamily(
-    label="MT5 ORDER_TYPE",
-    mapping=_ORDER_TYPE_MAP,
-    official_names=_ORDER_TYPE_OFFICIAL_NAMES,
-    alias_names=tuple(_ORDER_TYPE_ALIASES),
+_ORDER_TYPE_FAMILY: Final[_ConstantFamily] = _constant_family(
+    "MT5 ORDER_TYPE", "ORDER_TYPE", _ORDER_TYPE_ALIASES
 )
+TIMEFRAME_MAP: Final[Mapping[str, int]] = _TIMEFRAME_FAMILY.mapping
+COPY_TICKS_MAP: Final[Mapping[str, int]] = _COPY_TICKS_FAMILY.mapping
+ORDER_TYPE_MAP: Final[Mapping[str, int]] = _ORDER_TYPE_FAMILY.mapping
 
 
 def _parse_constant(value: object, family: _ConstantFamily) -> int:
