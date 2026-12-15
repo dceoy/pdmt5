@@ -73,7 +73,7 @@ The index setting decorator:
 
 1. Only sets index if DataFrame is not empty
 2. Uses the specified column name as index
-3. Validates that the result is a DataFrame
+3. Expects the decorated function to return a DataFrame (no runtime type check)
 4. Preserves original DataFrame if no index column specified
 
 ## Integration with Mt5DataClient
@@ -101,7 +101,7 @@ The utilities module follows these principles:
 
 1. **Automatic Conversion**: Time values should be human-readable by default
 2. **Opt-out Capability**: Users can disable conversion when needed
-3. **Type Safety**: Decorators validate input and output types
+3. **Type Safety**: Decorators are type-annotated and do not validate types at runtime
 4. **Non-intrusive**: Original data is never modified, only copies
 5. **Consistent Behavior**: Same conversion rules across all methods
 
@@ -115,7 +115,7 @@ The utilities module follows these principles:
 
 ### Error Handling
 
-- Invalid DataFrame types raise `TypeError`
+- Decorated functions are expected to return DataFrames; other types are not validated at runtime
 - Empty DataFrames are returned as-is
 - Non-time fields are ignored during conversion
 
