@@ -37,7 +37,7 @@ class TestMt5Client:
         return mock_metatrader5_import
 
     @pytest.fixture
-    def client(self, mock_mt5: Mock) -> Mt5Client:  # ruff: ignore[unused-method-argument]
+    def client(self, mock_mt5: Mock) -> Mt5Client:  # ruff: ignore[unused-method-parameter]
         """Create Mt5Client instance with mocked MT5 module."""
         return Mt5Client()
 
