@@ -337,19 +337,6 @@ class MockTick(NamedTuple):
     volume_real: float
 
 
-class MockRate(NamedTuple):
-    """Mock rate structure."""
-
-    time: int
-    open: float
-    high: float
-    low: float
-    close: float
-    tick_volume: int
-    spread: int
-    real_volume: int
-
-
 def _create_mock_rates() -> np.ndarray[Any, np.dtype[Any]]:
     """Return a minimal mock rates array for copy_rates_* tests."""
     rate_dtype = np.dtype([
@@ -439,34 +426,6 @@ class MockDeal(NamedTuple):
     symbol: str
     comment: str
     external_id: str
-
-
-class MockOrderCheckResult(NamedTuple):
-    """Mock order check result structure."""
-
-    retcode: int
-    balance: float
-    equity: float
-    profit: float
-    margin: float
-    margin_free: float
-    margin_level: float
-    comment: str
-    request_id: int
-
-
-class MockOrderSendResult(NamedTuple):
-    """Mock order send result structure."""
-
-    retcode: int
-    deal: int
-    order: int
-    volume: float
-    price: float
-    bid: float
-    ask: float
-    comment: str
-    request_id: int
 
 
 class MockBookInfo(NamedTuple):
