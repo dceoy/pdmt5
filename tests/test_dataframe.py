@@ -3432,7 +3432,7 @@ class TestMt5DataClientCoverageMissing:
         # This test specifically targets return result (else case)
 
         @detect_and_convert_time_to_datetime(skip_toggle="skip_to_datetime")
-        def mock_function_returning_string(skip_to_datetime: bool = False) -> str:  # ruff: ignore[unused-function-argument]
+        def mock_function_returning_string(skip_to_datetime: bool = False) -> str:  # ruff: ignore[unused-function-parameter]
             """Mock function that returns a string."""
             return "test_string"  # Return string instead of dict/list/DataFrame
 

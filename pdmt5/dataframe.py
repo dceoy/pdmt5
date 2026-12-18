@@ -107,7 +107,7 @@ class Mt5DataClient(Mt5Client):
 
     def _initialize_terminal_for_login(
         self,
-        path: str | None = None,  # ruff: ignore[unused-method-argument]
+        path: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> None:
         """Start the configured terminal without configured credentials."""
         super()._initialize_terminal_for_login(self.config.path)
@@ -232,7 +232,7 @@ class Mt5DataClient(Mt5Client):
         }
 
     @set_index_if_possible(index_parameters="index_keys")
-    def version_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-argument]
+    def version_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-parameter]
         """Return MetaTrader5 version information as a data frame.
 
         Args:
@@ -253,7 +253,7 @@ class Mt5DataClient(Mt5Client):
         return {"error_code": response[0], "error_description": response[1]}
 
     @set_index_if_possible(index_parameters="index_keys")
-    def last_error_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-argument]
+    def last_error_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-parameter]
         """Get the last error information as a data frame.
 
         Args:
@@ -273,7 +273,7 @@ class Mt5DataClient(Mt5Client):
         return self.account_info()._asdict()
 
     @set_index_if_possible(index_parameters="index_keys")
-    def account_info_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-argument]
+    def account_info_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-parameter]
         """Get info on the current account as a data frame.
 
         Args:
@@ -293,7 +293,7 @@ class Mt5DataClient(Mt5Client):
         return self.terminal_info()._asdict()
 
     @set_index_if_possible(index_parameters="index_keys")
-    def terminal_info_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-argument]
+    def terminal_info_as_df(self, index_keys: str | None = None) -> pd.DataFrame:  # ruff: ignore[unused-method-parameter]
         """Get the connected terminal status and settings as a data frame.
 
         Args:
@@ -308,7 +308,7 @@ class Mt5DataClient(Mt5Client):
     def symbols_get_as_dicts(
         self,
         group: str | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> list[dict[str, Any]]:
         """Get symbols as a list of dictionaries.
 
@@ -326,8 +326,8 @@ class Mt5DataClient(Mt5Client):
     def symbols_get_as_df(
         self,
         group: str | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get symbols as a data frame.
 
@@ -347,7 +347,7 @@ class Mt5DataClient(Mt5Client):
     def symbol_info_as_dict(
         self,
         symbol: str,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> dict[str, Any]:
         """Get data on a specific symbol as a dictionary.
 
@@ -365,8 +365,8 @@ class Mt5DataClient(Mt5Client):
     def symbol_info_as_df(
         self,
         symbol: str,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get data on a specific symbol as a data frame.
 
@@ -386,7 +386,7 @@ class Mt5DataClient(Mt5Client):
     def symbol_info_tick_as_dict(
         self,
         symbol: str,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> dict[str, Any]:
         """Get the last tick for the specified financial instrument as a dictionary.
 
@@ -404,8 +404,8 @@ class Mt5DataClient(Mt5Client):
     def symbol_info_tick_as_df(
         self,
         symbol: str,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get the last tick for the specified financial instrument as a data frame.
 
@@ -425,7 +425,7 @@ class Mt5DataClient(Mt5Client):
     def market_book_get_as_dicts(
         self,
         symbol: str,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> list[dict[str, Any]]:
         """Get market depth for a specified symbol as a list of dictionaries.
 
@@ -443,8 +443,8 @@ class Mt5DataClient(Mt5Client):
     def market_book_get_as_df(
         self,
         symbol: str,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get market depth for a specified symbol as a data frame.
 
@@ -499,8 +499,8 @@ class Mt5DataClient(Mt5Client):
         timeframe: int,
         date_from: datetime,
         count: int,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get bars for a specified date range as a data frame.
 
@@ -564,8 +564,8 @@ class Mt5DataClient(Mt5Client):
         timeframe: int,
         start_pos: int,
         count: int,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get bars from a specified position as a data frame.
 
@@ -630,8 +630,8 @@ class Mt5DataClient(Mt5Client):
         timeframe: int,
         date_from: datetime,
         date_to: datetime,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get bars for a specified date range as a data frame.
 
@@ -695,8 +695,8 @@ class Mt5DataClient(Mt5Client):
         date_from: datetime,
         count: int,
         flags: int,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get ticks from a specified date as a data frame.
 
@@ -760,8 +760,8 @@ class Mt5DataClient(Mt5Client):
         date_from: datetime,
         date_to: datetime,
         flags: int,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get ticks for a specified date range as a data frame.
 
@@ -792,7 +792,7 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         group: str | None = None,
         ticket: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> list[dict[str, Any]]:
         """Get active orders with optional filters as a list of dictionaries.
 
@@ -819,8 +819,8 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         group: str | None = None,
         ticket: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get active orders with optional filters as a data frame.
 
@@ -861,7 +861,7 @@ class Mt5DataClient(Mt5Client):
     def order_check_as_df(
         self,
         request: dict[str, Any],
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Check funds sufficiency for performing a requested trading operation as a data frame.
 
@@ -942,7 +942,7 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         group: str | None = None,
         ticket: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> list[dict[str, Any]]:
         """Get open positions with optional filters as a list of dictionaries.
 
@@ -970,8 +970,8 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         group: str | None = None,
         ticket: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get open positions with optional filters as a data frame.
 
@@ -1006,7 +1006,7 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         ticket: int | None = None,
         position: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> list[dict[str, Any]]:
         """Get historical orders with optional filters as a list of dictionaries.
 
@@ -1056,8 +1056,8 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         ticket: int | None = None,
         position: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get historical orders with optional filters as a data frame.
 
@@ -1098,7 +1098,7 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         ticket: int | None = None,
         position: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
     ) -> list[dict[str, Any]]:
         """Get historical deals with optional filters as a list of dictionaries.
 
@@ -1148,8 +1148,8 @@ class Mt5DataClient(Mt5Client):
         symbol: str | None = None,
         ticket: int | None = None,
         position: int | None = None,
-        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-argument]
-        index_keys: str | None = None,  # ruff: ignore[unused-method-argument]
+        skip_to_datetime: bool = False,  # ruff: ignore[unused-method-parameter]
+        index_keys: str | None = None,  # ruff: ignore[unused-method-parameter]
     ) -> pd.DataFrame:
         """Get historical deals with optional filters as a data frame.
 

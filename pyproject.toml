@@ -71,20 +71,20 @@ ignore = [
   "CPY",      # flake8-copyright
   "RET",      # flake8-return
   "missing-trailing-comma",
-  "boolean-type-hint-positional-argument",
-  "boolean-default-value-positional-argument",
+  "boolean-annotated-positional-parameter",
+  "boolean-positional-parameter-default",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [
-  "docstring-missing-returns",
-  "docstring-missing-exception",
+  "missing-docstring-returns-section",
+  "undocumented-raised-exception",
   "import-private-name",
   "too-many-public-methods",
   "magic-value-comparison",
-  "no-self-use",
+  "unused-self",
   "assert",   # Use of assert is acceptable in tests
-  "hardcoded-password-func-arg",
+  "hardcoded-password-argument",
   "private-member-access",
 ]
 
