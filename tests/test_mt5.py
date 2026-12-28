@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import SecretStr
 
 from pdmt5.mt5 import Mt5Client, Mt5RuntimeError
+from tests.helpers import create_native_function
 
 pytestmark = pytest.mark.usefixtures("mock_metatrader5_import")
 
@@ -992,3 +994,144 @@ class TestMt5Client:
         # Empty list is not None, so should not raise error
         result = initialized_client.copy_rates_from("EURUSD", 1, datetime.now(UTC), 100)
         assert result == []
+
+
+_DATE_FROM = datetime(2023, 1, 1, tzinfo=UTC)
+_DATE_TO = datetime(2023, 1, 31, tzinfo=UTC)
+_ORDER_OPERATIONS = ("order_check", "order_send")
+_POSITIONAL_CALLS: list[tuple[str, tuple[Any, ...]]] = [
+    ("version", ()),
+    ("account_info", ()),
+    ("terminal_info", ()),
+    ("symbols_total", ()),
+    ("symbols_get", ()),
+    ("symbol_info", ("EURUSD",)),
+    ("symbol_info_tick", ("EURUSD",)),
+    ("symbol_select", ("EURUSD", True)),
+    ("market_book_add", ("EURUSD",)),
+    ("market_book_get", ("EURUSD",)),
+    ("market_book_release", ("EURUSD",)),
+    ("copy_rates_from", ("EURUSD", 1, _DATE_FROM, 10)),
+    ("copy_rates_from_pos", ("EURUSD", 1, 0, 10)),
+    ("copy_rates_range", ("EURUSD", 1, _DATE_FROM, _DATE_TO)),
+    ("copy_ticks_from", ("EURUSD", _DATE_FROM, 10, 1)),
+    ("copy_ticks_range", ("EURUSD", _DATE_FROM, _DATE_TO, 1)),
+    ("orders_total", ()),
+    ("orders_get", ()),
+    ("order_calc_margin", (0, "EURUSD", 0.1, 1.1)),
+    ("order_calc_profit", (0, "EURUSD", 0.1, 1.1, 1.2)),
+    ("positions_total", ()),
+    ("positions_get", ()),
+    ("history_orders_total", (_DATE_FROM, _DATE_TO)),
+    ("history_orders_get", (_DATE_FROM, _DATE_TO)),
+    ("history_deals_total", (_DATE_FROM, _DATE_TO)),
+    ("history_deals_get", (_DATE_FROM, _DATE_TO)),
+]
+
+
+class TestNativeCallForm:
+    """Test how MT5 calls arrive at the C extension boundary."""
+
+    @pytest.fixture
+    def native_mt5(self) -> ModuleType:
+        """Create an MT5 module checking arguments like MetaTrader5 5.0.6231.
+
+        Its order functions reject a positional request if the C-level keywords
+        pointer is non-NULL, and read keywords without one as the request itself.
+        """
+        module: Any = ModuleType("MetaTrader5")
+        module.RES_S_OK = 1
+        module.status = (1, "Success")
+        module.last_error = lambda: module.status
+        module.initialize = lambda: True
+        module.calls = []
+
+        def add_function(name: str) -> None:
+            def handle(
+                args: tuple[Any, ...], keywords: dict[str, Any] | None
+            ) -> str | None:
+                module.calls.append((name, args, keywords))
+                if name in _ORDER_OPERATIONS and args and keywords is not None:
+                    module.status = (-2, "Unnamed arguments not allowed")
+                    return None
+                module.status = (1, "Success")
+                return name
+
+            setattr(module, name, create_native_function(name, handle))
+
+        for name in (*_ORDER_OPERATIONS, *dict(_POSITIONAL_CALLS)):
+            add_function(name)
+        return module
+
+    @pytest.mark.parametrize("operation", _ORDER_OPERATIONS)
+    def test_native_order_functions_reject_empty_keywords(
+        self, native_mt5: ModuleType, operation: str
+    ) -> None:
+        """Test that the fake boundary reproduces the C extension's rejection."""
+        request = {"action": 1}
+        keywords: dict[str, Any] = {}
+
+        assert getattr(native_mt5, operation)(request, **keywords) is None
+
+        assert native_mt5.last_error() == (-2, "Unnamed arguments not allowed")
+        assert native_mt5.calls == [(operation, (request,), {})]
+
+    @pytest.mark.parametrize("operation", _ORDER_OPERATIONS)
+    def test_order_request_is_passed_unchanged(
+        self, native_mt5: ModuleType, operation: str
+    ) -> None:
+        """Test that the request is the only argument, without any keywords."""
+        request = {"action": 1, "symbol": "EURUSD", "volume": 0.1}
+        expected = request.copy()
+
+        response = getattr(Mt5Client(mt5=native_mt5), operation)(request)
+
+        assert response == operation
+        assert native_mt5.calls == [(operation, (expected,), None)]
+        assert native_mt5.calls[0][1][0] is request
+
+    @pytest.mark.parametrize(
+        ("operation", "args"),
+        _POSITIONAL_CALLS,
+    )
+    def test_calls_without_keywords_are_positional_only(
+        self, native_mt5: ModuleType, operation: str, args: tuple[Any, ...]
+    ) -> None:
+        """Test that no keywords dict is passed when no keyword is given."""
+        getattr(Mt5Client(mt5=native_mt5), operation)(*args)
+
+        assert native_mt5.calls == [(operation, args, None)]
+
+    @pytest.mark.parametrize(
+        ("operation", "args", "keywords"),
+        [
+            pytest.param("symbols_get", (), {"group": "*USD*"}, id="symbols-group"),
+            pytest.param("orders_get", (), {"ticket": 1}, id="orders-ticket"),
+            pytest.param("positions_get", (), {"symbol": "EURUSD"}, id="positions"),
+            pytest.param("history_orders_get", (), {"ticket": 1}, id="orders-history"),
+            pytest.param("history_deals_get", (), {"position": 1}, id="deals-history"),
+            pytest.param(
+                "history_orders_get",
+                (_DATE_FROM, _DATE_TO),
+                {"group": "*USD*"},
+                id="orders-history-mixed",
+            ),
+            pytest.param(
+                "history_deals_get",
+                (_DATE_FROM, _DATE_TO),
+                {"group": "*USD*"},
+                id="deals-history-mixed",
+            ),
+        ],
+    )
+    def test_given_keywords_are_preserved(
+        self,
+        native_mt5: ModuleType,
+        operation: str,
+        args: tuple[Any, ...],
+        keywords: dict[str, Any],
+    ) -> None:
+        """Test keyword-only calls and mixed positional and keyword calls."""
+        getattr(Mt5Client(mt5=native_mt5), operation)(*args, **keywords)
+
+        assert native_mt5.calls == [(operation, args, keywords)]
