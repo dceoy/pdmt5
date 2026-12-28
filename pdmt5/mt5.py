@@ -888,7 +888,12 @@ class Mt5Client(BaseModel):
         kwargs = _without_none(filters or {})
         context = ", ".join(f"{k}={v}" for k, v in {**args, **kwargs}.items())
         logger.info("Calling MT5 %s(%s)", operation, context)
-        response = getattr(self.mt5, operation)(*args.values(), **kwargs)
+        function = getattr(self.mt5, operation)
+        # ``**{}`` reaches C extensions as a non-NULL keywords dict, with which
+        # MetaTrader5 rejects positional order requests.
+        response = (
+            function(*args.values(), **kwargs) if kwargs else function(*args.values())
+        )
         if response is None:
             error_message = (
                 f"MT5 {operation} returned None: last_error={self.mt5.last_error()}"
